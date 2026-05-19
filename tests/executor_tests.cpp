@@ -144,6 +144,79 @@ void rejectsUnknownWhereColumn()
   std::filesystem::remove(path);
 }
 
+void createsUniqueIndexAndRejectsDuplicate()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "CREATE UNIQUE INDEX idx_users_id ON users(id);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+
+  auto insertDuplicate = parser.parseStatement("INSERT INTO users VALUES (1, 'bob');");
+  assert(insertDuplicate.isOk());
+  const auto result = executor.execute(insertDuplicate.value());
+  assert(!result.success);
+
+  std::filesystem::remove(path);
+}
+
+void selectUsesIndexForEquality()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "CREATE UNIQUE INDEX idx_users_id ON users(id);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+
+  auto statement = parser.parseStatement("SELECT * FROM users WHERE id = 1;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.size() == 1);
+  assert(std::get<std::string>(result.rows[0].values[1]) == "alice");
+
+  std::filesystem::remove(path);
+}
+
+void selectEmptyResultWithIndex()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "CREATE UNIQUE INDEX idx_users_id ON users(id);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+
+  auto statement = parser.parseStatement("SELECT * FROM users WHERE id = 999;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.empty());
+  assert(result.message == "0 row(s)");
+
+  std::filesystem::remove(path);
+}
+
 } // namespace
 
 void runExecutorTests()
@@ -153,4 +226,7 @@ void runExecutorTests()
   selectsRowsByTextCondition();
   selectsRowsByDateCondition();
   rejectsUnknownWhereColumn();
+  createsUniqueIndexAndRejectsDuplicate();
+  selectUsesIndexForEquality();
+  selectEmptyResultWithIndex();
 }

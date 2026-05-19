@@ -14,6 +14,8 @@ include(ProjectOptions)
 
 add_library(
   sqllite_core
+  src/btree.cpp
+  src/index.cpp
   src/catalog/catalog.cpp
   src/cli/repl.cpp
   src/executor/executor.cpp
@@ -48,6 +50,8 @@ if(SQLLITE_ENABLE_TESTS)
 
   add_executable(
     sqllite_tests
+    tests/btree_tests.cpp
+    tests/index_tests.cpp
     tests/date_tests.cpp
     tests/executor_tests.cpp
     tests/parser_tests.cpp

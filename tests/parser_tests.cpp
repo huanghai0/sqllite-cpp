@@ -67,6 +67,20 @@ void parsesSelectWhere()
   assert(std::get<std::int64_t>(statement.where->value) == 10);
 }
 
+void parsesCreateIndex()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("CREATE UNIQUE INDEX idx_users_id ON users(id);");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::CreateIndexStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::CreateIndexStatement>(result.value());
+  assert(statement.indexName == "idx_users_id");
+  assert(statement.tableName == "users");
+  assert(statement.columnName == "id");
+}
+
 } // namespace
 
 void runParserTests()
@@ -75,4 +89,5 @@ void runParserTests()
   parsesInsert();
   parsesSelect();
   parsesSelectWhere();
+  parsesCreateIndex();
 }

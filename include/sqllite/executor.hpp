@@ -23,6 +23,7 @@ public:
 
 private:
   [[nodiscard]] ExecutionResult executeCreateTable(const CreateTableStatement& statement);
+  [[nodiscard]] ExecutionResult executeCreateIndex(const CreateIndexStatement& statement);
   [[nodiscard]] ExecutionResult executeInsert(const InsertStatement& statement);
   [[nodiscard]] ExecutionResult executeSelect(const SelectStatement& statement);
 

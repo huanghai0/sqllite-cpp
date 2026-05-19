@@ -43,6 +43,12 @@ struct SelectStatement {
   std::optional<WhereCondition> where;
 };
 
-using Statement = std::variant<CreateTableStatement, InsertStatement, SelectStatement>;
+struct CreateIndexStatement {
+  std::string indexName;
+  std::string tableName;
+  std::string columnName;
+};
+
+using Statement = std::variant<CreateTableStatement, InsertStatement, SelectStatement, CreateIndexStatement>;
 
 } // namespace sqllite

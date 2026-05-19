@@ -1,8 +1,7 @@
 #include "sqllite/database.hpp"
 
 #include "sqllite/date.hpp"
-
-#include "serializer.hpp"
+#include "storage/serializer.hpp"
 
 #include <fstream>
 #include <sstream>
@@ -17,6 +16,9 @@ constexpr auto kColumnPrefix = "COLUMN ";
 constexpr auto kDataMarker = "DATA";
 constexpr auto kRowPrefix = "ROW ";
 constexpr auto kEndTableMarker = "END_TABLE";
+constexpr auto kIndexPrefix = "INDEX ";
+constexpr auto kIndexDataMarker = "INDEX_DATA ";
+constexpr auto kEndIndexMarker = "END_INDEX";
 
 [[nodiscard]] bool startsWith(const std::string& text, const std::string& prefix)
 {
@@ -67,6 +69,7 @@ Status Database::createTable(TableDefinition table)
   }
 
   rows_[tableName] = {};
+  nextRowId_[tableName] = 1;
   return save();
 }
 
@@ -87,7 +90,49 @@ Status Database::insert(std::string tableName, Row row)
     return validation;
   }
 
-  rows_[std::move(tableName)].push_back(std::move(normalized.value()));
+  auto indexes = indexManager_.indexesForTable(tableName);
+  for (const auto& index : indexes) {
+    std::size_t colIndex = 0;
+    bool found = false;
+    for (std::size_t i = 0; i < table->schema.columns.size(); ++i) {
+      if (table->schema.columns[i].name == index.columnName) {
+        colIndex = i;
+        found = true;
+        break;
+      }
+    }
+
+    if (!found) continue;
+
+    const auto& value = normalized.value().values[colIndex];
+    if (indexManager_.contains(index.name, value)) {
+      return Status::error("duplicate key value violates unique index constraint");
+    }
+  }
+
+  auto rowIdResult = assignRowId(tableName);
+  if (!rowIdResult.isOk()) {
+    return Status::error(rowIdResult.error());
+  }
+
+  RowId rowId = rowIdResult.value();
+  rows_[tableName][rowId] = std::move(normalized.value());
+
+  for (const auto& index : indexes) {
+    std::size_t colIndex = 0;
+    for (std::size_t i = 0; i < table->schema.columns.size(); ++i) {
+      if (table->schema.columns[i].name == index.columnName) {
+        colIndex = i;
+        break;
+      }
+    }
+
+    auto insertStatus = indexManager_.insert(index.name, rows_[tableName][rowId].values[colIndex], rowId);
+    if (!insertStatus.isOk()) {
+      return insertStatus;
+    }
+  }
+
   return save();
 }
 
@@ -102,7 +147,32 @@ Result<std::vector<Row>> Database::selectAll(const std::string& tableName) const
     return Result<std::vector<Row>>::success({});
   }
 
-  return Result<std::vector<Row>>::success(iter->second);
+  std::vector<Row> result;
+  result.reserve(iter->second.size());
+  for (const auto& [_, row] : iter->second) {
+    result.push_back(row);
+  }
+
+  return Result<std::vector<Row>>::success(std::move(result));
+}
+
+Result<Row> Database::selectByRowId(const std::string& tableName, RowId rowId) const
+{
+  if (!catalog_.hasTable(tableName)) {
+    return Result<Row>::failure("table does not exist");
+  }
+
+  const auto tableIter = rows_.find(tableName);
+  if (tableIter == rows_.end()) {
+    return Result<Row>::failure("row not found");
+  }
+
+  const auto rowIter = tableIter->second.find(rowId);
+  if (rowIter == tableIter->second.end()) {
+    return Result<Row>::failure("row not found");
+  }
+
+  return Result<Row>::success(rowIter->second);
 }
 
 Result<TableDefinition> Database::tableDefinition(const std::string& tableName) const
@@ -118,6 +188,65 @@ Result<TableDefinition> Database::tableDefinition(const std::string& tableName) 
 std::vector<std::string> Database::tableNames() const
 {
   return catalog_.tableNames();
+}
+
+Status Database::createIndex(IndexDefinition definition, const TableDefinition& table)
+{
+  bool columnExists = false;
+  std::size_t colIndex = 0;
+  for (std::size_t i = 0; i < table.schema.columns.size(); ++i) {
+    if (table.schema.columns[i].name == definition.columnName) {
+      columnExists = true;
+      colIndex = i;
+      break;
+    }
+  }
+
+  if (!columnExists) {
+    return Status::error("column does not exist");
+  }
+
+  auto status = indexManager_.createIndex(std::move(definition));
+  if (!status.isOk()) {
+    return status;
+  }
+
+  const auto& def = *indexManager_.getDefinition(indexManager_.indexNames().back());
+  const auto tableName = def.tableName;
+
+  auto allRows = selectAll(tableName);
+  if (!allRows.isOk()) {
+    return Status::error(allRows.error());
+  }
+
+  for (const auto& row : allRows.value()) {
+    auto insertStatus = indexManager_.insert(def.name, row.values[colIndex], 0);
+    if (!insertStatus.isOk()) {
+      return Status::error("cannot create unique index: duplicate values exist");
+    }
+  }
+
+  return Status::ok();
+}
+
+std::optional<IndexDefinition> Database::findIndexOnColumn(
+  const std::string& tableName,
+  const std::string& columnName
+) const
+{
+  return indexManager_.findIndexOnColumn(tableName, columnName);
+}
+
+Result<RowId> Database::assignRowId(const std::string& tableName)
+{
+  auto iter = nextRowId_.find(tableName);
+  if (iter == nextRowId_.end()) {
+    return Result<RowId>::failure("table does not exist");
+  }
+
+  RowId rowId = iter->second;
+  ++iter->second;
+  return Result<RowId>::success(rowId);
 }
 
 Status Database::load()
@@ -151,8 +280,10 @@ Status Database::load()
 
     TableDefinition table;
     table.name = line.substr(std::string(kTablePrefix).size());
-    std::vector<Row> tableRows;
+    std::map<RowId, Row> tableRows;
+    std::vector<IndexDefinition> tableIndexes;
     bool sawEndTable = false;
+    RowId currentRowId = 1;
 
     while (std::getline(input, line)) {
       if (startsWith(line, kColumnPrefix)) {
@@ -171,6 +302,32 @@ Status Database::load()
         continue;
       }
 
+      if (startsWith(line, kIndexPrefix) && !startsWith(line, kIndexDataMarker)) {
+        const auto payload = line.substr(std::string(kIndexPrefix).size());
+        auto spacePos = payload.find(' ');
+        if (spacePos == std::string::npos) {
+          return Status::error("invalid index definition");
+        }
+
+        std::string indexName = payload.substr(0, spacePos);
+        auto rest = payload.substr(spacePos + 1);
+        if (!startsWith(rest, "ON ")) {
+          return Status::error("invalid index definition");
+        }
+
+        auto onRest = rest.substr(3);
+        spacePos = onRest.find(' ');
+        std::string columnName;
+        if (spacePos == std::string::npos) {
+          columnName = onRest;
+        } else {
+          columnName = onRest.substr(0, spacePos);
+        }
+
+        tableIndexes.push_back({ std::move(indexName), table.name, std::move(columnName) });
+        continue;
+      }
+
       if (line == kDataMarker) {
         continue;
       }
@@ -181,7 +338,40 @@ Status Database::load()
           return Status::error(row.error());
         }
 
-        tableRows.push_back(std::move(row.value()));
+        tableRows[currentRowId] = std::move(row.value());
+        ++currentRowId;
+        continue;
+      }
+
+      if (startsWith(line, kIndexDataMarker)) {
+        auto indexName = line.substr(std::string(kIndexDataMarker).size());
+
+        std::string indexData;
+        while (std::getline(input, line)) {
+          if (line == kEndIndexMarker) {
+            break;
+          }
+          if (!indexData.empty()) {
+            indexData += '\n';
+          }
+          indexData += line;
+        }
+
+        for (const auto& idx : tableIndexes) {
+          if (idx.name == indexName) {
+            auto status = indexManager_.createIndex(IndexDefinition { idx.name, table.name, idx.columnName });
+            if (!status.isOk()) {
+              return status;
+            }
+
+            auto loadStatus = indexManager_.loadIndexData(indexName, indexData);
+            if (!loadStatus.isOk()) {
+              return loadStatus;
+            }
+            break;
+          }
+        }
+
         continue;
       }
 
@@ -196,6 +386,8 @@ Status Database::load()
     if (!sawEndTable) {
       return Status::error("unterminated table block");
     }
+
+    nextRowId_[table.name] = currentRowId;
 
     const auto tableName = table.name;
     const auto status = catalog_.createTable(std::move(table));
@@ -228,12 +420,27 @@ Status Database::save() const
     for (const auto& column : table.value().schema.columns) {
       output << kColumnPrefix << column.name << ' ' << toString(column.type) << '\n';
     }
+
+    auto indexes = indexManager_.indexesForTable(tableName);
+    for (const auto& index : indexes) {
+      output << kIndexPrefix << index.name << " ON " << index.columnName << " UNIQUE" << '\n';
+    }
+
     output << kDataMarker << '\n';
 
     const auto rowIter = rows_.find(tableName);
     if (rowIter != rows_.end()) {
-      for (const auto& row : rowIter->second) {
+      for (const auto& [_, row] : rowIter->second) {
         output << kRowPrefix << storage::serializeRow(row) << '\n';
+      }
+
+      for (const auto& index : indexes) {
+        const auto* tree = indexManager_.getTree(index.name);
+        if (tree != nullptr) {
+          output << kIndexDataMarker << index.name << '\n';
+          output << tree->serialize() << '\n';
+          output << kEndIndexMarker << '\n';
+        }
       }
     }
 

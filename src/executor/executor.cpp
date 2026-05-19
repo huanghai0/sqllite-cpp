@@ -64,25 +64,6 @@ namespace {
   return Result<Value>::success(std::move(parsed.value()));
 }
 
-[[nodiscard]] int compareValues(const Value& left, const Value& right)
-{
-  if (std::holds_alternative<std::int64_t>(left)) {
-    const auto lhs = std::get<std::int64_t>(left);
-    const auto rhs = std::get<std::int64_t>(right);
-    return (lhs > rhs) - (lhs < rhs);
-  }
-
-  if (std::holds_alternative<DateValue>(left)) {
-    const auto& lhs = std::get<DateValue>(left).text;
-    const auto& rhs = std::get<DateValue>(right).text;
-    return (lhs > rhs) - (lhs < rhs);
-  }
-
-  const auto& lhs = std::get<std::string>(left);
-  const auto& rhs = std::get<std::string>(right);
-  return (lhs > rhs) - (lhs < rhs);
-}
-
 [[nodiscard]] bool matchesComparison(int comparison, ComparisonOperator op)
 {
   switch (op) {
@@ -120,8 +101,10 @@ ExecutionResult Executor::execute(const Statement& statement)
         return executeCreateTable(typedStatement);
       } else if constexpr (std::is_same_v<StatementType, InsertStatement>) {
         return executeInsert(typedStatement);
-      } else {
+      } else if constexpr (std::is_same_v<StatementType, SelectStatement>) {
         return executeSelect(typedStatement);
+      } else if constexpr (std::is_same_v<StatementType, CreateIndexStatement>) {
+        return executeCreateIndex(typedStatement);
       }
     },
     statement);
@@ -136,6 +119,25 @@ ExecutionResult Executor::executeCreateTable(const CreateTableStatement& stateme
   }
 
   return ok("table created");
+}
+
+ExecutionResult Executor::executeCreateIndex(const CreateIndexStatement& statement)
+{
+  auto tableResult = database_.tableDefinition(statement.tableName);
+  if (!tableResult.isOk()) {
+    return fail(tableResult.error());
+  }
+
+  auto status = database_.createIndex(
+    IndexDefinition { statement.indexName, statement.tableName, statement.columnName },
+    tableResult.value()
+  );
+
+  if (!status.isOk()) {
+    return fail(status.message());
+  }
+
+  return ok("index created");
 }
 
 ExecutionResult Executor::executeInsert(const InsertStatement& statement)
@@ -172,6 +174,36 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
     auto conditionValue = normalizeConditionValue(columnType, statement.where->value);
     if (!conditionValue.isOk()) {
       return fail(conditionValue.error());
+    }
+
+    auto indexDef = database_.findIndexOnColumn(table.value().name, statement.where->columnName);
+    if (indexDef.has_value() && statement.where->op == ComparisonOperator::Equal) {
+      auto lookupResult = database_.indexManager().lookup(indexDef->name, conditionValue.value());
+      if (!lookupResult.isOk()) {
+        ExecutionResult result;
+        result.success = true;
+        result.message = "0 row(s)";
+        result.columns.reserve(table.value().schema.columns.size());
+        for (const auto& column : table.value().schema.columns) {
+          result.columns.push_back(column.name);
+        }
+        return result;
+      }
+
+      auto rowResult = database_.selectByRowId(table.value().name, lookupResult.value());
+      if (!rowResult.isOk()) {
+        return fail(rowResult.error());
+      }
+
+      ExecutionResult result;
+      result.success = true;
+      result.rows.push_back(std::move(rowResult.value()));
+      result.message = "1 row(s)";
+      result.columns.reserve(table.value().schema.columns.size());
+      for (const auto& column : table.value().schema.columns) {
+        result.columns.push_back(column.name);
+      }
+      return result;
     }
 
     std::vector<Row> filteredRows;

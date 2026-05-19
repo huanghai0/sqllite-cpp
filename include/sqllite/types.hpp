@@ -20,6 +20,15 @@ enum class DataType {
 
 using Value = std::variant<std::int64_t, std::string, DateValue>;
 
+// Unique row identifier, auto-assigned on insert.
+using RowId = uint64_t;
+
+/**
+ * Returns -1 if left < right, 0 if left == right, 1 if left > right.
+ * Assumes both values have compatible types (same variant index).
+ */
+[[nodiscard]] int compareValues(const Value& left, const Value& right);
+
 struct ColumnDefinition {
   std::string name;
   DataType type;

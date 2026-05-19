@@ -441,11 +441,66 @@ private:
   return Result<Statement>::success(std::move(statement));
 }
 
+[[nodiscard]] Result<Statement> parseCreateIndex(TokenCursor& cursor)
+{
+  if (!cursor.matchKeyword("INDEX")) {
+    return Result<Statement>::failure("expected INDEX after CREATE UNIQUE");
+  }
+
+  auto indexName = cursor.consumeIdentifier("expected index name");
+  if (!indexName.isOk()) {
+    return Result<Statement>::failure(indexName.error());
+  }
+
+  if (!cursor.matchKeyword("ON")) {
+    return Result<Statement>::failure("expected ON after index name");
+  }
+
+  auto tableName = cursor.consumeIdentifier("expected table name");
+  if (!tableName.isOk()) {
+    return Result<Statement>::failure(tableName.error());
+  }
+
+  if (!cursor.match(TokenType::LeftParen)) {
+    return Result<Statement>::failure("expected '(' before column name");
+  }
+
+  auto columnName = cursor.consumeIdentifier("expected column name");
+  if (!columnName.isOk()) {
+    return Result<Statement>::failure(columnName.error());
+  }
+
+  if (!cursor.match(TokenType::RightParen)) {
+    return Result<Statement>::failure("expected ')' after column name");
+  }
+
+  return Result<Statement>::success(CreateIndexStatement {
+    indexName.value(),
+    tableName.value(),
+    columnName.value()
+  });
+}
+
 [[nodiscard]] Result<Statement> parseTokens(std::vector<Token> tokens)
 {
   TokenCursor cursor(std::move(tokens));
 
   if (cursor.matchKeyword("CREATE")) {
+    if (cursor.peek() != nullptr && upper(cursor.peek()->text) == "UNIQUE") {
+      [[maybe_unused]] const auto _ = cursor.matchKeyword("UNIQUE");
+      auto statement = parseCreateIndex(cursor);
+      if (!statement.isOk()) {
+        return statement;
+      }
+
+      [[maybe_unused]] const auto consumedSemicolon = cursor.match(TokenType::Semicolon);
+      if (!cursor.isAtEnd()) {
+        return Result<Statement>::failure("unexpected tokens after statement");
+      }
+
+      return statement;
+    }
+
     auto statement = parseCreateTable(cursor);
     if (!statement.isOk()) {
       return statement;

@@ -81,6 +81,7 @@ Repl::MetaCommandResult Repl::handleMetaCommand(const std::string& line)
     output_ << "  .exit\n";
     output_ << "  .help\n";
     output_ << "  .tables\n";
+    output_ << "  .indexes\n";
     output_ << "Supported SQL:\n";
     output_ << "  CREATE TABLE name (id INT, name TEXT, created_at DATE);\n";
     output_ << "  INSERT INTO name VALUES (1, 'alice', '2026-05-19 15:43:00');\n";
@@ -92,6 +93,21 @@ Repl::MetaCommandResult Repl::handleMetaCommand(const std::string& line)
   if (line == ".tables") {
     for (const auto& tableName : database_.tableNames()) {
       output_ << tableName << '\n';
+    }
+    return MetaCommandResult::Continue;
+  }
+
+  if (line == ".indexes") {
+    auto indexes = database_.indexManager().indexNames();
+    if (indexes.empty()) {
+      output_ << "no indexes\n";
+    } else {
+      for (const auto& name : indexes) {
+        auto def = database_.indexManager().getDefinition(name);
+        if (def) {
+          output_ << name << " ON " << def->tableName << "(" << def->columnName << ")\n";
+        }
+      }
     }
     return MetaCommandResult::Continue;
   }
