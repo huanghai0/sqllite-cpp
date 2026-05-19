@@ -6,9 +6,11 @@
 
 ```sql
 CREATE TABLE table_name (column_name INT, other_column TEXT, created_at DATE);
+CREATE UNIQUE INDEX index_name ON table_name(column_name);
 INSERT INTO table_name VALUES (1, 'text value', '2026-05-19 15:43:00');
 SELECT * FROM table_name;
 SELECT * FROM table_name WHERE column_name >= 1;
+SELECT * FROM table_name WHERE column_name = 1; -- 命中索引（当存在唯一索引时）
 ```
 
 ## 类型
@@ -19,7 +21,7 @@ SELECT * FROM table_name WHERE column_name >= 1;
 
 ## 限制
 
-- `WHERE` 仅支持单个条件，比较符支持 `=`、`!=`、`<`、`<=`、`>`、`>=`。
-- 暂不支持 `AND`、`OR`、投影列、表达式、索引、事务和并发。
+- `WHERE` 仅支持单个条件，比较符支持 `=`、`!=`、`<`、`<=`、`>`、`>=`。当 `WHERE` 使用 `=` 比较且该列上存在唯一索引时，查询会走索引；否则回退到全表扫描。
+- 暂不支持 `AND`、`OR`、投影列、表达式、普通非唯一索引、多列联合索引、`DROP INDEX`、事务和并发。
 - 表名和列名仅支持字母、数字和下划线，且不能以数字开头。
 - `INSERT` 必须一次提供所有列的值，且值类型需要与列类型一致。
