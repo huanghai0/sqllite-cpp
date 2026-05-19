@@ -49,6 +49,30 @@ void selectsRowsByIntegerCondition()
   std::filesystem::remove(path);
 }
 
+void returnsEmptyRowsWhenIntegerConditionDoesNotMatch()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE table_name (column_name INT, other_column TEXT, created_at DATE);");
+  executeSql(parser, executor, "INSERT INTO table_name VALUES (1, 'text value', '2026-05-19 15:43:00');");
+
+  auto statement = parser.parseStatement("SELECT * FROM table_name WHERE column_name >= 2;    ");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.empty());
+  assert(result.message == "0 row(s)");
+
+  std::filesystem::remove(path);
+}
+
 void selectsRowsByTextCondition()
 {
   const auto path = makeExecutorDatabasePath();
@@ -125,6 +149,7 @@ void rejectsUnknownWhereColumn()
 void runExecutorTests()
 {
   selectsRowsByIntegerCondition();
+  returnsEmptyRowsWhenIntegerConditionDoesNotMatch();
   selectsRowsByTextCondition();
   selectsRowsByDateCondition();
   rejectsUnknownWhereColumn();

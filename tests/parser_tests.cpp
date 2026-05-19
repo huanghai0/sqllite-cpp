@@ -54,7 +54,7 @@ void parsesSelect()
 void parsesSelectWhere()
 {
   const sqllite::Parser parser;
-  auto result = parser.parseStatement("SELECT * FROM users WHERE id >= 10;");
+  auto result = parser.parseStatement("SELECT * FROM users WHERE id >= 10;    ");
 
   assert(result.isOk());
   assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
