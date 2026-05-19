@@ -1,0 +1,32 @@
+#pragma once
+
+#include "sqllite/database.hpp"
+#include "sqllite/statement.hpp"
+
+#include <string>
+#include <vector>
+
+namespace sqllite {
+
+struct ExecutionResult {
+  bool success { false };
+  std::string message;
+  std::vector<std::string> columns;
+  std::vector<Row> rows;
+};
+
+class Executor {
+public:
+  explicit Executor(Database& database);
+
+  [[nodiscard]] ExecutionResult execute(const Statement& statement);
+
+private:
+  [[nodiscard]] ExecutionResult executeCreateTable(const CreateTableStatement& statement);
+  [[nodiscard]] ExecutionResult executeInsert(const InsertStatement& statement);
+  [[nodiscard]] ExecutionResult executeSelect(const SelectStatement& statement);
+
+  Database& database_;
+};
+
+} // namespace sqllite
