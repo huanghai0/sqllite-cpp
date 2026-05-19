@@ -1,0 +1,12 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build",
+            "type": "shell",
+            "command": "cmake -DCMAKE_BUILD_TYPE=Debug -S . -B build && cmake --build build",
+            "group": "build",
+            "problemMatcher": ["$gcc"]
+        }
+    ]
+}
