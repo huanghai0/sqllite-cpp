@@ -1,0 +1,71 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+`sqllite` is a C++20 SQLite clone for learning database internals. Current scope is CLI MVP: CREATE TABLE, CREATE UNIQUE INDEX, INSERT, SELECT with single-condition WHERE, single-file persistence, and B+Tree-backed unique index lookups.
+
+## Commands
+
+```sh
+cmake -DCMAKE_BUILD_TYPE=Debug -S . -B build   # Configure (debug mode)
+cmake --build build                              # Build all targets
+ctest --test-dir build                           # Run all tests
+./build/sqllite demo.db                          # Run the REPL
+```
+
+## Architecture
+
+The codebase follows a classic database pipeline: **Parser -> Executor -> Storage**, with a Catalog for metadata and an IndexManager for B+Tree indexes.
+
+```
+app/sqllite_cli.cpp
+  └─ Repl (src/cli/repl.cpp)
+       ├─ Parser (src/parser/parser.cpp)         → Statement
+       ├─ Executor (src/executor/executor.cpp)   → ExecutionResult
+       └─ Database (src/storage/database.cpp)    → Catalog + rows + IndexManager
+                                                      ├─ BPlusTree (src/btree.cpp)
+                                                      └─ IndexManager (src/index.cpp)
+```
+
+### Key types
+
+- `Statement` (`include/sqllite/statement.hpp`): variant of `CreateTableStatement`, `InsertStatement`, `SelectStatement`, `CreateIndexStatement`
+- `Value` (`include/sqllite/types.hpp`): variant of `int64_t`, `string`, `DateValue`
+- `RowId` (`include/sqllite/types.hpp`): `uint64_t`, auto-assigned on insert, used for row lookup
+- `Result<T>` / `Status` (`include/sqllite/result.hpp`): error handling pattern — `Result<T>` wraps success/failure, `Status` for void returns
+- `Catalog` (`include/sqllite/catalog.hpp`): in-memory table definitions
+- `Database` (`include/sqllite/database.hpp`): orchestrates catalog + row storage (`map<string, map<RowId, Row>>`) + index management, handles file load/save
+- `IndexManager` (`include/sqllite/index.hpp`): manages unique indexes, each backed by a `BPlusTree`
+- `BPlusTree` (`include/sqllite/btree.hpp`): B+Tree data structure (default order=4), supports insert, search, contains, serialize/deserialize
+
+### Index behavior
+
+- `CREATE UNIQUE INDEX idx_name ON table(col)` builds a B+Tree on the column. Inserting duplicate values fails with an error.
+- `SELECT * FROM table WHERE col = value` uses the index when a unique index exists on `col`; otherwise falls back to full table scan.
+- Non-equality operators (`!=`, `<`, `<=`, `>`, `>=`) always use full table scan.
+
+### Storage format
+
+Current format is a human-readable text file (`docs/file-format.md`): header `SQLLITE_DB_V1`, then TABLE/COLUMN/INDEX/DATA/ROW blocks with type-prefixed values (`i:`, `s:`, `d:`, `r:` for rowid). Will be replaced by binary pages when a pager is implemented.
+
+### SQL subset
+
+Supported: `CREATE TABLE`, `CREATE UNIQUE INDEX`, `INSERT INTO ... VALUES`, `SELECT * FROM ... [WHERE col op value]`. WHERE supports single conditions only (`=`, `!=`, `<`, `<=`, `>`, `>=`). See `docs/sql-subset.md` for details.
+
+## Testing
+
+Tests are in `tests/` with a custom harness (no external framework). `test_main.cpp` dispatches to per-file test functions. New test files must be added to both `CMakeLists.txt` and `test_main.cpp`.
+
+## Directory structure
+
+| Path | Purpose |
+|---|---|
+| `include/sqllite/` | Public headers (types, parser, executor, catalog, database, repl, result, btree, index) |
+| `src/` | Implementation files organized by module (parser, executor, catalog, storage, cli, btree, index) |
+| `app/` | CLI entry point |
+| `tests/` | Unit tests (parser, executor, storage, date, btree, index) |
+| `docs/` | File format and SQL subset documentation |
+| `cmake/` | Build configuration |
+| `.vscode/` | VSCode debug configurations (launch.json, tasks.json) |
