@@ -87,6 +87,7 @@ Repl::MetaCommandResult Repl::handleMetaCommand(const std::string& line)
     output_ << "  INSERT INTO name VALUES (1, 'alice', '2026-05-19 15:43:00');\n";
     output_ << "  SELECT * FROM name;\n";
     output_ << "  SELECT * FROM name WHERE id >= 1;\n";
+    output_ << "  DELETE FROM name WHERE id = 1;\n";
     return MetaCommandResult::Continue;
   }
 

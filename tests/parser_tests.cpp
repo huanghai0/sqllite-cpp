@@ -81,6 +81,51 @@ void parsesCreateIndex()
   assert(statement.columnName == "id");
 }
 
+void parsesDelete()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("DELETE FROM users;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::DeleteStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::DeleteStatement>(result.value());
+  assert(statement.tableName == "users");
+  assert(!statement.where.has_value());
+}
+
+void parsesDeleteWhere()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("DELETE FROM users WHERE id > 10;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::DeleteStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::DeleteStatement>(result.value());
+  assert(statement.tableName == "users");
+  assert(statement.where.has_value());
+  assert(statement.where->columnName == "id");
+  assert(statement.where->op == sqllite::ComparisonOperator::Greater);
+  assert(std::get<std::int64_t>(statement.where->value) == 10);
+}
+
+void parsesDeleteWhereEqual()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("DELETE FROM events WHERE name = 'test';");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::DeleteStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::DeleteStatement>(result.value());
+  assert(statement.tableName == "events");
+  assert(statement.where.has_value());
+  assert(statement.where->columnName == "name");
+  assert(statement.where->op == sqllite::ComparisonOperator::Equal);
+  assert(std::get<std::string>(statement.where->value) == "test");
+}
+
 } // namespace
 
 void runParserTests()
@@ -90,4 +135,7 @@ void runParserTests()
   parsesSelect();
   parsesSelectWhere();
   parsesCreateIndex();
+  parsesDelete();
+  parsesDeleteWhere();
+  parsesDeleteWhereEqual();
 }

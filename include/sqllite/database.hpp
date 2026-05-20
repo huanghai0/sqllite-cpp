@@ -3,6 +3,7 @@
 #include "sqllite/catalog.hpp"
 #include "sqllite/index.hpp"
 #include "sqllite/result.hpp"
+#include "sqllite/statement.hpp"
 #include "sqllite/types.hpp"
 
 #include <filesystem>
@@ -27,6 +28,8 @@ public:
   ) const;
   [[nodiscard]] Result<TableDefinition> tableDefinition(const std::string& tableName) const;
   [[nodiscard]] std::vector<std::string> tableNames() const;
+
+  [[nodiscard]] Result<std::size_t> deleteRows(const std::string& tableName, std::optional<WhereCondition> where);
 
   const IndexManager& indexManager() const { return indexManager_; }
 

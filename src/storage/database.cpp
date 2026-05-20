@@ -237,6 +237,116 @@ std::optional<IndexDefinition> Database::findIndexOnColumn(
   return indexManager_.findIndexOnColumn(tableName, columnName);
 }
 
+Result<std::size_t> Database::deleteRows(const std::string& tableName, std::optional<WhereCondition> where)
+{
+  const auto* table = catalog_.findTable(tableName);
+  if (table == nullptr) {
+    return Result<std::size_t>::failure("table does not exist");
+  }
+
+  auto tableRowsIter = rows_.find(tableName);
+  if (tableRowsIter == rows_.end()) {
+    return Result<std::size_t>::success(0);
+  }
+
+  std::vector<RowId> toDelete;
+
+  if (!where.has_value()) {
+    for (const auto& [rowId, _] : tableRowsIter->second) {
+      toDelete.push_back(rowId);
+    }
+  } else {
+    const auto columnIndexResult = [&]() -> Result<std::size_t> {
+      for (std::size_t i = 0; i < table->schema.columns.size(); ++i) {
+        if (table->schema.columns[i].name == where->columnName) {
+          return Result<std::size_t>::success(i);
+        }
+      }
+      return Result<std::size_t>::failure("unknown WHERE column");
+    }();
+
+    if (!columnIndexResult.isOk()) {
+      return Result<std::size_t>::failure(columnIndexResult.error());
+    }
+
+    const auto columnIndex = columnIndexResult.value();
+    const auto columnType = table->schema.columns[columnIndex].type;
+
+    auto normalizedValue = [&]() -> Result<Value> {
+      if (columnType == DataType::Integer) {
+        if (!std::holds_alternative<std::int64_t>(where->value)) {
+          return Result<Value>::failure("integer WHERE column requires integer value");
+        }
+        return Result<Value>::success(where->value);
+      }
+      if (columnType == DataType::Text) {
+        if (!std::holds_alternative<std::string>(where->value)) {
+          return Result<Value>::failure("text WHERE column requires text value");
+        }
+        return Result<Value>::success(where->value);
+      }
+      if (columnType == DataType::Date) {
+        if (std::holds_alternative<DateValue>(where->value)) {
+          return Result<Value>::success(where->value);
+        }
+        if (!std::holds_alternative<std::string>(where->value)) {
+          return Result<Value>::failure("date WHERE column requires date value");
+        }
+        auto parsed = parseDateLiteral(std::get<std::string>(where->value));
+        if (!parsed.isOk()) {
+          return Result<Value>::failure(parsed.error());
+        }
+        return Result<Value>::success(std::move(parsed.value()));
+      }
+      return Result<Value>::failure("unsupported column type for WHERE");
+    }();
+
+    if (!normalizedValue.isOk()) {
+      return Result<std::size_t>::failure(normalizedValue.error());
+    }
+
+    const auto& conditionValue = normalizedValue.value();
+
+    for (const auto& [rowId, row] : tableRowsIter->second) {
+      const auto comparison = compareValues(row.values[columnIndex], conditionValue);
+      auto matches = false;
+      switch (where->op) {
+      case ComparisonOperator::Equal: matches = comparison == 0; break;
+      case ComparisonOperator::NotEqual: matches = comparison != 0; break;
+      case ComparisonOperator::Less: matches = comparison < 0; break;
+      case ComparisonOperator::LessEqual: matches = comparison <= 0; break;
+      case ComparisonOperator::Greater: matches = comparison > 0; break;
+      case ComparisonOperator::GreaterEqual: matches = comparison >= 0; break;
+      }
+      if (matches) {
+        toDelete.push_back(rowId);
+      }
+    }
+  }
+
+  auto indexes = indexManager_.indexesForTable(tableName);
+  for (const auto rowId : toDelete) {
+    for (const auto& index : indexes) {
+      std::size_t colIndex = 0;
+      for (std::size_t i = 0; i < table->schema.columns.size(); ++i) {
+        if (table->schema.columns[i].name == index.columnName) {
+          colIndex = i;
+          break;
+        }
+      }
+      [[maybe_unused]] auto removeStatus = indexManager_.remove(index.name, tableRowsIter->second[rowId].values[colIndex]);
+    }
+    tableRowsIter->second.erase(rowId);
+  }
+
+  auto saveStatus = save();
+  if (!saveStatus.isOk()) {
+    return Result<std::size_t>::failure(saveStatus.message());
+  }
+
+  return Result<std::size_t>::success(toDelete.size());
+}
+
 Result<RowId> Database::assignRowId(const std::string& tableName)
 {
   auto iter = nextRowId_.find(tableName);

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-`sqllite` is a C++20 SQLite clone for learning database internals. Current scope is CLI MVP: CREATE TABLE, CREATE UNIQUE INDEX, INSERT, SELECT with single-condition WHERE, single-file persistence, and B+Tree-backed unique index lookups.
+`sqllite` is a C++20 SQLite clone for learning database internals. Current scope is CLI MVP: CREATE TABLE, CREATE UNIQUE INDEX, INSERT, SELECT, DELETE with single-condition WHERE, single-file persistence, and B+Tree-backed unique index lookups.
 
 ## Commands
 
@@ -31,7 +31,7 @@ app/sqllite_cli.cpp
 
 ### Key types
 
-- `Statement` (`include/sqllite/statement.hpp`): variant of `CreateTableStatement`, `InsertStatement`, `SelectStatement`, `CreateIndexStatement`
+- `Statement` (`include/sqllite/statement.hpp`): variant of `CreateTableStatement`, `InsertStatement`, `SelectStatement`, `DeleteStatement`, `CreateIndexStatement`
 - `Value` (`include/sqllite/types.hpp`): variant of `int64_t`, `string`, `DateValue`
 - `RowId` (`include/sqllite/types.hpp`): `uint64_t`, auto-assigned on insert, used for row lookup
 - `Result<T>` / `Status` (`include/sqllite/result.hpp`): error handling pattern — `Result<T>` wraps success/failure, `Status` for void returns
@@ -45,6 +45,7 @@ app/sqllite_cli.cpp
 - `CREATE UNIQUE INDEX idx_name ON table(col)` builds a B+Tree on the column. Inserting duplicate values fails with an error.
 - `SELECT * FROM table WHERE col = value` uses the index when a unique index exists on `col`; otherwise falls back to full table scan.
 - Non-equality operators (`!=`, `<`, `<=`, `>`, `>=`) always use full table scan.
+- `DELETE FROM ... [WHERE col op value]` removes rows. Without WHERE, all rows are deleted. With WHERE, only matching rows are removed. Index entries are cleaned up automatically.
 
 ### Storage format
 
@@ -52,7 +53,7 @@ Current format is a human-readable text file (`docs/file-format.md`): header `SQ
 
 ### SQL subset
 
-Supported: `CREATE TABLE`, `CREATE UNIQUE INDEX`, `INSERT INTO ... VALUES`, `SELECT * FROM ... [WHERE col op value]`. WHERE supports single conditions only (`=`, `!=`, `<`, `<=`, `>`, `>=`). See `docs/sql-subset.md` for details.
+Supported: `CREATE TABLE`, `CREATE UNIQUE INDEX`, `INSERT INTO ... VALUES`, `SELECT * FROM ... [WHERE col op value]`, `DELETE FROM ... [WHERE col op value]`. WHERE supports single conditions only (`=`, `!=`, `<`, `<=`, `>`, `>=`). See `docs/sql-subset.md` for details.
 
 ## Testing
 

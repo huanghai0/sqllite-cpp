@@ -217,6 +217,134 @@ void selectEmptyResultWithIndex()
   std::filesystem::remove(path);
 }
 
+void deletesAllRowsWithoutWhere()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+
+  auto statement = parser.parseStatement("DELETE FROM users;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.message == "2 row(s) deleted");
+
+  std::filesystem::remove(path);
+}
+
+void deletesRowsWithWhereCondition()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (3, 'charlie');");
+
+  auto statement = parser.parseStatement("DELETE FROM users WHERE id > 1;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.message == "2 row(s) deleted");
+
+  auto selectStmt = parser.parseStatement("SELECT * FROM users;");
+  assert(selectStmt.isOk());
+  const auto selectResult = executor.execute(selectStmt.value());
+  assert(selectResult.success);
+  assert(selectResult.rows.size() == 1);
+  assert(std::get<std::string>(selectResult.rows[0].values[1]) == "alice");
+
+  std::filesystem::remove(path);
+}
+
+void deletesRowsByTextCondition()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+
+  auto statement = parser.parseStatement("DELETE FROM users WHERE name = 'alice';");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.message == "1 row(s) deleted");
+
+  auto selectStmt = parser.parseStatement("SELECT * FROM users;");
+  assert(selectStmt.isOk());
+  const auto selectResult = executor.execute(selectStmt.value());
+  assert(selectResult.success);
+  assert(selectResult.rows.size() == 1);
+  assert(std::get<std::string>(selectResult.rows[0].values[1]) == "bob");
+
+  std::filesystem::remove(path);
+}
+
+void deleteNonExistentTableFails()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+
+  auto statement = parser.parseStatement("DELETE FROM no_such_table;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(!result.success);
+
+  std::filesystem::remove(path);
+}
+
+void deleteWithUnknownColumnFails()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+
+  auto statement = parser.parseStatement("DELETE FROM users WHERE missing = 1;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(!result.success);
+
+  std::filesystem::remove(path);
+}
+
 } // namespace
 
 void runExecutorTests()
@@ -229,4 +357,9 @@ void runExecutorTests()
   createsUniqueIndexAndRejectsDuplicate();
   selectUsesIndexForEquality();
   selectEmptyResultWithIndex();
+  deletesAllRowsWithoutWhere();
+  deletesRowsWithWhereCondition();
+  deletesRowsByTextCondition();
+  deleteNonExistentTableFails();
+  deleteWithUnknownColumnFails();
 }

@@ -117,4 +117,13 @@ Status IndexManager::loadIndexData(const std::string& indexName, const std::stri
   return iter->second.deserialize(textData);
 }
 
+Status IndexManager::remove(const std::string& indexName, const Value& key)
+{
+  auto iter = trees_.find(indexName);
+  if (iter == trees_.end()) {
+    return Status::error("index does not exist");
+  }
+  return iter->second.remove(key);
+}
+
 } // namespace sqllite

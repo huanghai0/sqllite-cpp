@@ -26,6 +26,7 @@ private:
   [[nodiscard]] ExecutionResult executeCreateIndex(const CreateIndexStatement& statement);
   [[nodiscard]] ExecutionResult executeInsert(const InsertStatement& statement);
   [[nodiscard]] ExecutionResult executeSelect(const SelectStatement& statement);
+  [[nodiscard]] ExecutionResult executeDelete(const DeleteStatement& statement);
 
   Database& database_;
 };

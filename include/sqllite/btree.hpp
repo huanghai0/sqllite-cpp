@@ -59,6 +59,9 @@ public:
   // Return total number of entries across all leaves.
   [[nodiscard]] std::size_t size() const;
 
+  // Remove a key from the tree. Returns error if key not found.
+  [[nodiscard]] Status remove(const Value& key);
+
 private:
   uint32_t order_;
   std::unique_ptr<BTreeNode> root_;

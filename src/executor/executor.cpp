@@ -103,6 +103,8 @@ ExecutionResult Executor::execute(const Statement& statement)
         return executeInsert(typedStatement);
       } else if constexpr (std::is_same_v<StatementType, SelectStatement>) {
         return executeSelect(typedStatement);
+      } else if constexpr (std::is_same_v<StatementType, DeleteStatement>) {
+        return executeDelete(typedStatement);
       } else if constexpr (std::is_same_v<StatementType, CreateIndexStatement>) {
         return executeCreateIndex(typedStatement);
       }
@@ -228,6 +230,21 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
   }
 
   return result;
+}
+
+ExecutionResult Executor::executeDelete(const DeleteStatement& statement)
+{
+  auto tableResult = database_.tableDefinition(statement.tableName);
+  if (!tableResult.isOk()) {
+    return fail(tableResult.error());
+  }
+
+  auto result = database_.deleteRows(statement.tableName, statement.where);
+  if (!result.isOk()) {
+    return fail(result.error());
+  }
+
+  return ok(std::to_string(result.value()) + " row(s) deleted");
 }
 
 } // namespace sqllite

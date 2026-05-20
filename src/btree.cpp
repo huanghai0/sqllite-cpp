@@ -2,6 +2,7 @@
 
 #include "storage/serializer.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <iterator>
 #include <optional>
@@ -308,6 +309,38 @@ Status BPlusTree::deserialize(const std::string& text)
     auto rowId = parseRowId(line.substr(tabPos + 1));
 
     auto status = insert(std::move(key), rowId);
+    if (!status.isOk()) {
+      return status;
+    }
+  }
+
+  return Status::ok();
+}
+
+Status BPlusTree::remove(const Value& key)
+{
+  std::vector<std::pair<Value, RowId>> entries;
+  collectLeafEntries(root_.get(), entries);
+
+  bool found = false;
+  entries.erase(
+    std::remove_if(entries.begin(), entries.end(), [&](const auto& entry) {
+      if (!found && compareValues(entry.first, key) == 0) {
+        found = true;
+        return true;
+      }
+      return false;
+    }),
+    entries.end()
+  );
+
+  if (!found) {
+    return Status::error("key not found in B+Tree");
+  }
+
+  root_.reset();
+  for (auto& entry : entries) {
+    auto status = insert(std::move(entry.first), entry.second);
     if (!status.isOk()) {
       return status;
     }

@@ -34,6 +34,9 @@ public:
   [[nodiscard]] const IndexDefinition* getDefinition(const std::string& indexName) const;
   [[nodiscard]] Status loadIndexData(const std::string& indexName, const std::string& textData);
 
+  // Remove a key from the index's B+Tree. Returns error if key not found.
+  [[nodiscard]] Status remove(const std::string& indexName, const Value& key);
+
 private:
   std::map<std::string, IndexDefinition> definitions_;
   std::map<std::string, BPlusTree> trees_;

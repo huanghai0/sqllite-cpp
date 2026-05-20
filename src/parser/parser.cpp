@@ -441,6 +441,44 @@ private:
   return Result<Statement>::success(std::move(statement));
 }
 
+[[nodiscard]] Result<Statement> parseDelete(TokenCursor& cursor)
+{
+  if (!cursor.matchKeyword("FROM")) {
+    return Result<Statement>::failure("expected FROM after DELETE");
+  }
+
+  auto tableName = cursor.consumeIdentifier("expected table name");
+  if (!tableName.isOk()) {
+    return Result<Statement>::failure(tableName.error());
+  }
+
+  DeleteStatement statement { tableName.value(), std::nullopt };
+  if (cursor.matchKeyword("WHERE")) {
+    auto columnName = cursor.consumeIdentifier("expected WHERE column name");
+    if (!columnName.isOk()) {
+      return Result<Statement>::failure(columnName.error());
+    }
+
+    auto op = cursor.consumeComparisonOperator();
+    if (!op.isOk()) {
+      return Result<Statement>::failure(op.error());
+    }
+
+    auto value = cursor.consumeLiteral();
+    if (!value.isOk()) {
+      return Result<Statement>::failure(value.error());
+    }
+
+    statement.where = WhereCondition {
+      columnName.value(),
+      op.value(),
+      std::move(value.value())
+    };
+  }
+
+  return Result<Statement>::success(std::move(statement));
+}
+
 [[nodiscard]] Result<Statement> parseCreateIndex(TokenCursor& cursor)
 {
   if (!cursor.matchKeyword("INDEX")) {
@@ -530,6 +568,20 @@ private:
 
   if (cursor.matchKeyword("SELECT")) {
     auto statement = parseSelect(cursor);
+    if (!statement.isOk()) {
+      return statement;
+    }
+
+    [[maybe_unused]] const auto consumedSemicolon = cursor.match(TokenType::Semicolon);
+    if (!cursor.isAtEnd()) {
+      return Result<Statement>::failure("unexpected tokens after statement");
+    }
+
+    return statement;
+  }
+
+  if (cursor.matchKeyword("DELETE")) {
+    auto statement = parseDelete(cursor);
     if (!statement.isOk()) {
       return statement;
     }
