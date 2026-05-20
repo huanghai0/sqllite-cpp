@@ -10,7 +10,7 @@ namespace sqllite::storage {
 
 [[nodiscard]] std::string serializeValue(const Value& value);
 [[nodiscard]] Result<Value> deserializeValue(const std::string& text);
-[[nodiscard]] std::string serializeRow(const Row& row);
-[[nodiscard]] Result<Row> deserializeRow(const std::string& text);
+[[nodiscard]] std::string serializeRow(RowId rowId, const Row& row);
+[[nodiscard]] Result<std::pair<RowId, Row>> deserializeRow(const std::string& text);
 
 } // namespace sqllite::storage

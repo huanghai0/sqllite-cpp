@@ -75,7 +75,7 @@ struct InsertOutcome {
   }
 
   auto result = insertIntoNode(internal->children[i].get(), std::move(key), rowId, order);
-  if (result.status != InsertStatus::Ok) {
+  if (result.status == InsertStatus::Duplicate) {
     return result;
   }
 

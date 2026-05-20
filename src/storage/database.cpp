@@ -214,19 +214,20 @@ Status Database::createIndex(IndexDefinition definition, const TableDefinition& 
   const auto& def = *indexManager_.getDefinition(indexManager_.indexNames().back());
   const auto tableName = def.tableName;
 
-  auto allRows = selectAll(tableName);
-  if (!allRows.isOk()) {
-    return Status::error(allRows.error());
+  auto tableRowsIter = rows_.find(tableName);
+  if (tableRowsIter == rows_.end() || tableRowsIter->second.empty()) {
+    return save();
   }
 
-  for (const auto& row : allRows.value()) {
-    auto insertStatus = indexManager_.insert(def.name, row.values[colIndex], 0);
+  for (const auto& [rowId, row] : tableRowsIter->second) {
+    auto insertStatus = indexManager_.insert(def.name, row.values[colIndex], rowId);
     if (!insertStatus.isOk()) {
+      indexManager_.dropIndex(def.name);
       return Status::error("cannot create unique index: duplicate values exist");
     }
   }
 
-  return Status::ok();
+  return save();
 }
 
 std::optional<IndexDefinition> Database::findIndexOnColumn(
@@ -393,7 +394,7 @@ Status Database::load()
     std::map<RowId, Row> tableRows;
     std::vector<IndexDefinition> tableIndexes;
     bool sawEndTable = false;
-    RowId currentRowId = 1;
+    RowId maxRowId = 0;
 
     while (std::getline(input, line)) {
       if (startsWith(line, kColumnPrefix)) {
@@ -443,13 +444,16 @@ Status Database::load()
       }
 
       if (startsWith(line, kRowPrefix)) {
-        auto row = storage::deserializeRow(line.substr(std::string(kRowPrefix).size()));
-        if (!row.isOk()) {
-          return Status::error(row.error());
+        auto result = storage::deserializeRow(line.substr(std::string(kRowPrefix).size()));
+        if (!result.isOk()) {
+          return Status::error(result.error());
         }
 
-        tableRows[currentRowId] = std::move(row.value());
-        ++currentRowId;
+        auto [rowId, row] = result.value();
+        tableRows[rowId] = std::move(row);
+        if (rowId > maxRowId) {
+          maxRowId = rowId;
+        }
         continue;
       }
 
@@ -497,7 +501,7 @@ Status Database::load()
       return Status::error("unterminated table block");
     }
 
-    nextRowId_[table.name] = currentRowId;
+    nextRowId_[table.name] = maxRowId + 1;
 
     const auto tableName = table.name;
     const auto status = catalog_.createTable(std::move(table));
@@ -540,8 +544,8 @@ Status Database::save() const
 
     const auto rowIter = rows_.find(tableName);
     if (rowIter != rows_.end()) {
-      for (const auto& [_, row] : rowIter->second) {
-        output << kRowPrefix << storage::serializeRow(row) << '\n';
+      for (const auto& [rowId, row] : rowIter->second) {
+        output << kRowPrefix << storage::serializeRow(rowId, row) << '\n';
       }
 
       for (const auto& index : indexes) {

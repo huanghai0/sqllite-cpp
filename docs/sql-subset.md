@@ -15,6 +15,30 @@ DELETE FROM table_name;
 DELETE FROM table_name WHERE column_name = 1;
 ```
 
+``` test sql
+CREATE TABLE users (id INT, name TEXT, email TEXT, created_at DATE);
+
+INSERT INTO users VALUES (1, 'alice', 'alice@example.com', '2026-05-01 09:00:00');
+INSERT INTO users VALUES (2, 'bob', 'bob@example.com', '2026-05-02 10:30:00');
+INSERT INTO users VALUES (3, 'carol', 'carol@example.com', '2026-05-03 11:45:00');
+INSERT INTO users VALUES (4, 'dave', 'dave@example.com', '2026-05-04 14:20:00');
+INSERT INTO users VALUES (5, 'erin', 'erin@example.com', '2026-05-05 16:10:00');
+
+CREATE UNIQUE INDEX idx_users_id ON users(id);
+CREATE UNIQUE INDEX idx_users_email ON users(email);
+
+SELECT * FROM users;
+SELECT * FROM users WHERE id = 3;
+SELECT * FROM users WHERE email = 'alice@example.com';
+SELECT * FROM users WHERE created_at >= '2026-05-03 00:00:00';
+SELECT * FROM users WHERE name != 'bob';
+
+DELETE FROM users WHERE id = 4;
+
+SELECT * FROM users;
+SELECT * FROM users WHERE id = 4;
+```
+
 ## 类型
 
 - `INT` / `INTEGER`：64 位有符号整数。

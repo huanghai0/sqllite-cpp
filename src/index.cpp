@@ -126,4 +126,10 @@ Status IndexManager::remove(const std::string& indexName, const Value& key)
   return iter->second.remove(key);
 }
 
+void IndexManager::dropIndex(const std::string& indexName)
+{
+  trees_.erase(indexName);
+  definitions_.erase(indexName);
+}
+
 } // namespace sqllite

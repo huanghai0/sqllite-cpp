@@ -117,31 +117,50 @@ Result<Value> deserializeValue(const std::string& text)
   return Result<Value>::failure("unknown value encoding");
 }
 
-std::string serializeRow(const Row& row)
+std::string serializeRow(RowId rowId, const Row& row)
 {
   std::ostringstream output;
+  output << "r:" << rowId;
 
-  for (std::size_t index = 0; index < row.values.size(); ++index) {
-    if (index > 0) {
-      output << '\t';
-    }
-    output << serializeValue(row.values[index]);
+  for (const auto& value : row.values) {
+    output << '\t' << serializeValue(value);
   }
 
   return output.str();
 }
 
-Result<Row> deserializeRow(const std::string& text)
+Result<std::pair<RowId, Row>> deserializeRow(const std::string& text)
 {
-  Row row;
+  RowId rowId = 0;
+
   std::size_t start = 0;
+  const auto firstTab = text.find('\t');
+  const auto rowIdField = firstTab == std::string::npos ? text : text.substr(0, firstTab);
+
+  if (rowIdField.size() < 2 || rowIdField[0] != 'r' || rowIdField[1] != ':') {
+    return Result<std::pair<RowId, Row>>::failure("invalid rowId encoding");
+  }
+
+  {
+    uint64_t value = 0;
+    const auto* begin = rowIdField.data() + 2;
+    const auto* end = rowIdField.data() + rowIdField.size();
+    const auto result = std::from_chars(begin, end, value);
+    if (result.ec != std::errc{} || result.ptr != end) {
+      return Result<std::pair<RowId, Row>>::failure("invalid rowId value");
+    }
+    rowId = value;
+  }
+
+  Row row;
+  start = firstTab == std::string::npos ? text.size() : firstTab + 1;
 
   while (start <= text.size()) {
     const auto separator = text.find('\t', start);
     const auto end = separator == std::string::npos ? text.size() : separator;
     auto value = deserializeValue(text.substr(start, end - start));
     if (!value.isOk()) {
-      return Result<Row>::failure(value.error());
+      return Result<std::pair<RowId, Row>>::failure(value.error());
     }
 
     row.values.push_back(std::move(value.value()));
@@ -151,7 +170,7 @@ Result<Row> deserializeRow(const std::string& text)
     start = separator + 1;
   }
 
-  return Result<Row>::success(std::move(row));
+  return Result<std::pair<RowId, Row>>::success({ rowId, std::move(row) });
 }
 
 } // namespace sqllite::storage

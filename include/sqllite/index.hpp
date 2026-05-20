@@ -37,6 +37,9 @@ public:
   // Remove a key from the index's B+Tree. Returns error if key not found.
   [[nodiscard]] Status remove(const std::string& indexName, const Value& key);
 
+  // Drop an index entirely (used for rollback on createIndex failure).
+  void dropIndex(const std::string& indexName);
+
 private:
   std::map<std::string, IndexDefinition> definitions_;
   std::map<std::string, BPlusTree> trees_;
