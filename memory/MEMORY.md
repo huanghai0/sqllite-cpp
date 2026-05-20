@@ -1,0 +1,1 @@
+- [bug-fix-lessons](bug-fix-lessons.md) — 5 lessons from bugs fixed in the sqllite codebase
