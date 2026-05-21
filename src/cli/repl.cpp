@@ -1,3 +1,4 @@
+#include "sqllite/logger.hpp"
 #include "sqllite/repl.hpp"
 
 #include <algorithm>
@@ -5,6 +6,19 @@
 
 namespace sqllite {
 namespace {
+
+[[nodiscard]] std::string_view getStatementType(const Statement& statement)
+{
+  return std::visit([](const auto& typedStatement) -> std::string_view {
+    using T = std::decay_t<decltype(typedStatement)>;
+    if constexpr (std::is_same_v<T, CreateTableStatement>) return "CreateTable";
+    if constexpr (std::is_same_v<T, CreateIndexStatement>) return "CreateIndex";
+    if constexpr (std::is_same_v<T, InsertStatement>) return "Insert";
+    if constexpr (std::is_same_v<T, SelectStatement>) return "Select";
+    if constexpr (std::is_same_v<T, DeleteStatement>) return "Delete";
+    return "Unknown";
+  }, statement);
+}
 
 [[nodiscard]] std::string trim(std::string text)
 {
@@ -34,12 +48,16 @@ Repl::Repl(Database& database, std::istream& input, std::ostream& output)
 
 int Repl::run()
 {
+  initLogger();
+  SQLLITE_LOG_INFO("REPL started");
+
   std::string line;
 
   while (true) {
     output_ << "sqllite> ";
     if (!std::getline(input_, line)) {
       output_ << '\n';
+      SQLLITE_LOG_INFO("REPL exited (EOF)");
       return 0;
     }
 
@@ -51,6 +69,7 @@ int Repl::run()
     if (line[0] == '.') {
       const auto result = handleMetaCommand(line);
       if (result == MetaCommandResult::Exit) {
+        SQLLITE_LOG_INFO("REPL exited via .exit");
         return 0;
       }
 
@@ -60,12 +79,15 @@ int Repl::run()
       continue;
     }
 
+    SQLLITE_LOG_DEBUG("received SQL: {}", line);
     auto statement = parser_.parseStatement(line);
     if (!statement.isOk()) {
       output_ << "error: " << statement.error() << '\n';
+      SQLLITE_LOG_DEBUG("parse error: {}", statement.error());
       continue;
     }
 
+    SQLLITE_LOG_DEBUG("statement type: {}", getStatementType(statement.value()));
     printExecutionResult(executor_.execute(statement.value()));
   }
 }

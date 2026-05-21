@@ -1,4 +1,5 @@
 #include "sqllite/executor.hpp"
+#include "sqllite/logger.hpp"
 
 #include "sqllite/date.hpp"
 
@@ -28,6 +29,19 @@ namespace {
   }
 
   return Result<std::size_t>::failure("unknown WHERE column");
+}
+
+[[nodiscard]] std::string_view comparisonOpToString(ComparisonOperator op)
+{
+  switch (op) {
+  case ComparisonOperator::Equal: return "=";
+  case ComparisonOperator::NotEqual: return "!=";
+  case ComparisonOperator::Less: return "<";
+  case ComparisonOperator::LessEqual: return "<=";
+  case ComparisonOperator::Greater: return ">";
+  case ComparisonOperator::GreaterEqual: return ">=";
+  }
+  return "?";
 }
 
 [[nodiscard]] Result<Value> normalizeConditionValue(DataType type, Value value)
@@ -114,19 +128,25 @@ ExecutionResult Executor::execute(const Statement& statement)
 
 ExecutionResult Executor::executeCreateTable(const CreateTableStatement& statement)
 {
+  SQLLITE_LOG_DEBUG("executing CreateTable: table={}", statement.table.name);
   auto table = statement.table;
   const auto status = database_.createTable(std::move(table));
   if (!status.isOk()) {
+    SQLLITE_LOG_WARN("CreateTable failed: {}", status.message());
     return fail(status.message());
   }
 
+  SQLLITE_LOG_INFO("table created: {}", statement.table.name);
   return ok("table created");
 }
 
 ExecutionResult Executor::executeCreateIndex(const CreateIndexStatement& statement)
 {
+  SQLLITE_LOG_DEBUG("executing CreateIndex: index={} table={} column={}",
+    statement.indexName, statement.tableName, statement.columnName);
   auto tableResult = database_.tableDefinition(statement.tableName);
   if (!tableResult.isOk()) {
+    SQLLITE_LOG_WARN("CreateIndex failed: table not found: {}", statement.tableName);
     return fail(tableResult.error());
   }
 
@@ -136,17 +156,21 @@ ExecutionResult Executor::executeCreateIndex(const CreateIndexStatement& stateme
   );
 
   if (!status.isOk()) {
+    SQLLITE_LOG_WARN("CreateIndex failed: {}", status.message());
     return fail(status.message());
   }
 
+  SQLLITE_LOG_INFO("index created: {}", statement.indexName);
   return ok("index created");
 }
 
 ExecutionResult Executor::executeInsert(const InsertStatement& statement)
 {
+  SQLLITE_LOG_DEBUG("executing Insert: table={}", statement.tableName);
   auto row = statement.row;
   const auto status = database_.insert(statement.tableName, std::move(row));
   if (!status.isOk()) {
+    SQLLITE_LOG_WARN("Insert failed: {}", status.message());
     return fail(status.message());
   }
 
@@ -155,6 +179,7 @@ ExecutionResult Executor::executeInsert(const InsertStatement& statement)
 
 ExecutionResult Executor::executeSelect(const SelectStatement& statement)
 {
+  SQLLITE_LOG_DEBUG("executing Select: table={}", statement.tableName);
   auto table = database_.tableDefinition(statement.tableName);
   if (!table.isOk()) {
     return fail(table.error());
@@ -167,19 +192,23 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
 
   auto selectedRows = std::move(rows.value());
   if (statement.where.has_value()) {
-    const auto columnIndex = findColumnIndex(table.value(), statement.where->columnName);
+    const auto& where = statement.where.value();
+    SQLLITE_LOG_DEBUG("Select with WHERE: {} {} value", where.columnName, comparisonOpToString(where.op));
+
+    const auto columnIndex = findColumnIndex(table.value(), where.columnName);
     if (!columnIndex.isOk()) {
       return fail(columnIndex.error());
     }
 
     const auto columnType = table.value().schema.columns[columnIndex.value()].type;
-    auto conditionValue = normalizeConditionValue(columnType, statement.where->value);
+    auto conditionValue = normalizeConditionValue(columnType, where.value);
     if (!conditionValue.isOk()) {
       return fail(conditionValue.error());
     }
 
-    auto indexDef = database_.findIndexOnColumn(table.value().name, statement.where->columnName);
-    if (indexDef.has_value() && statement.where->op == ComparisonOperator::Equal) {
+    auto indexDef = database_.findIndexOnColumn(table.value().name, where.columnName);
+    if (indexDef.has_value() && where.op == ComparisonOperator::Equal) {
+      SQLLITE_LOG_DEBUG("using index lookup: index={}", indexDef->name);
       auto lookupResult = database_.indexManager().lookup(indexDef->name, conditionValue.value());
       if (!lookupResult.isOk()) {
         ExecutionResult result;
@@ -197,6 +226,7 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
         return fail(rowResult.error());
       }
 
+      SQLLITE_LOG_DEBUG("index lookup returned 1 row");
       ExecutionResult result;
       result.success = true;
       result.rows.push_back(std::move(rowResult.value()));
@@ -208,15 +238,20 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
       return result;
     }
 
+    if (!indexDef.has_value()) {
+      SQLLITE_LOG_DEBUG("no index available, falling back to full table scan");
+    }
+
     std::vector<Row> filteredRows;
     for (const auto& row : selectedRows) {
       const auto comparison = compareValues(row.values[columnIndex.value()], conditionValue.value());
-      if (matchesComparison(comparison, statement.where->op)) {
+      if (matchesComparison(comparison, where.op)) {
         filteredRows.push_back(row);
       }
     }
 
     selectedRows = std::move(filteredRows);
+    SQLLITE_LOG_DEBUG("full table scan: {} rows matched", selectedRows.size());
   }
 
   ExecutionResult result;
@@ -234,6 +269,7 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
 
 ExecutionResult Executor::executeDelete(const DeleteStatement& statement)
 {
+  SQLLITE_LOG_DEBUG("executing Delete: table={}", statement.tableName);
   auto tableResult = database_.tableDefinition(statement.tableName);
   if (!tableResult.isOk()) {
     return fail(tableResult.error());
@@ -241,9 +277,11 @@ ExecutionResult Executor::executeDelete(const DeleteStatement& statement)
 
   auto result = database_.deleteRows(statement.tableName, statement.where);
   if (!result.isOk()) {
+    SQLLITE_LOG_WARN("Delete failed: {}", result.error());
     return fail(result.error());
   }
 
+  SQLLITE_LOG_INFO("deleted {} row(s) from {}", result.value(), statement.tableName);
   return ok(std::to_string(result.value()) + " row(s) deleted");
 }
 

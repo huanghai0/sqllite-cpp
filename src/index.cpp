@@ -1,4 +1,5 @@
 #include "sqllite/index.hpp"
+#include "sqllite/logger.hpp"
 
 #include <utility>
 
@@ -6,12 +7,15 @@ namespace sqllite {
 
 Status IndexManager::createIndex(IndexDefinition definition)
 {
+  SQLLITE_LOG_DEBUG("IndexManager::createIndex: index={}", definition.name);
   if (definitions_.contains(definition.name)) {
+    SQLLITE_LOG_WARN("createIndex failed: index already exists");
     return Status::error("index already exists");
   }
 
   auto existing = findIndexOnColumn(definition.tableName, definition.columnName);
   if (existing.has_value()) {
+    SQLLITE_LOG_WARN("createIndex failed: column already has an index");
     return Status::error("column already has an index");
   }
 

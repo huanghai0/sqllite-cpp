@@ -1,4 +1,5 @@
 #include "sqllite/btree.hpp"
+#include "sqllite/logger.hpp"
 
 #include "storage/serializer.hpp"
 
@@ -185,6 +186,8 @@ Result<RowId> BPlusTree::search(const Value& key) const
     return Result<RowId>::failure("tree is empty");
   }
 
+  SQLLITE_LOG_TRACE("BPlusTree::search: key={}", valueToString(key));
+
   const BTreeNode* node = root_.get();
   while (!node->isLeaf()) {
     const auto* internal = static_cast<const BTreeInternal*>(node);
@@ -198,10 +201,12 @@ Result<RowId> BPlusTree::search(const Value& key) const
   const auto* leaf = static_cast<const BTreeLeaf*>(node);
   for (std::size_t i = 0; i < leaf->keys.size(); ++i) {
     if (compareValues(key, leaf->keys[i]) == 0) {
+      SQLLITE_LOG_TRACE("BPlusTree::search: found, rowId={}", leaf->rowIds[i]);
       return Result<RowId>::success(leaf->rowIds[i]);
     }
   }
 
+  SQLLITE_LOG_TRACE("BPlusTree::search: not found");
   return Result<RowId>::failure("key not found");
 }
 
@@ -213,6 +218,7 @@ bool BPlusTree::contains(const Value& key) const
 
 Status BPlusTree::insert(Value key, RowId rowId)
 {
+  SQLLITE_LOG_TRACE("BPlusTree::insert: key={} rowId={}", valueToString(key), rowId);
   ensureRoot();
 
   if (root_->isLeaf()) {
@@ -319,6 +325,7 @@ Status BPlusTree::deserialize(const std::string& text)
 
 Status BPlusTree::remove(const Value& key)
 {
+  SQLLITE_LOG_TRACE("BPlusTree::remove: key={}", valueToString(key));
   std::vector<std::pair<Value, RowId>> entries;
   collectLeafEntries(root_.get(), entries);
 

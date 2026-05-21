@@ -2,5 +2,6 @@
 *.db
 *.sqlite
 *.sqllite
+/logs/
 
 .claude

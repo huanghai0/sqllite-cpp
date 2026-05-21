@@ -12,6 +12,8 @@ option(SQLLITE_ENABLE_TESTS "Build sqllite tests" ON)
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(ProjectOptions)
 
+find_package(spdlog REQUIRED)
+
 add_library(
   sqllite_core
   src/btree.cpp
@@ -38,6 +40,8 @@ target_include_directories(
 )
 
 sqllite_enable_warnings(sqllite_core)
+
+target_link_libraries(sqllite_core PRIVATE spdlog::spdlog)
 
 add_executable(sqllite app/sqllite_cli.cpp)
 target_link_libraries(sqllite PRIVATE sqllite_core)

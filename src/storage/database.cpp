@@ -1,4 +1,5 @@
 #include "sqllite/database.hpp"
+#include "sqllite/logger.hpp"
 
 #include "sqllite/date.hpp"
 #include "storage/serializer.hpp"
@@ -62,9 +63,11 @@ Result<Database> Database::open(std::filesystem::path path)
 
 Status Database::createTable(TableDefinition table)
 {
+  SQLLITE_LOG_DEBUG("Database::createTable: table={}", table.name);
   const auto tableName = table.name;
   const auto status = catalog_.createTable(std::move(table));
   if (!status.isOk()) {
+    SQLLITE_LOG_WARN("createTable failed: {}", status.message());
     return status;
   }
 
@@ -77,16 +80,19 @@ Status Database::insert(std::string tableName, Row row)
 {
   const auto* table = catalog_.findTable(tableName);
   if (table == nullptr) {
+    SQLLITE_LOG_WARN("insert failed: table '{}' not found", tableName);
     return Status::error("table does not exist");
   }
 
   const auto normalized = normalizeRow(*table, std::move(row));
   if (!normalized.isOk()) {
+    SQLLITE_LOG_WARN("insert failed: {}", normalized.error());
     return Status::error(normalized.error());
   }
 
   const auto validation = validateRow(*table, normalized.value());
   if (!validation.isOk()) {
+    SQLLITE_LOG_WARN("insert validation failed: {}", validation.message());
     return validation;
   }
 
@@ -106,6 +112,7 @@ Status Database::insert(std::string tableName, Row row)
 
     const auto& value = normalized.value().values[colIndex];
     if (indexManager_.contains(index.name, value)) {
+      SQLLITE_LOG_WARN("insert failed: duplicate key violates index constraint '{}'", index.name);
       return Status::error("duplicate key value violates unique index constraint");
     }
   }
@@ -116,6 +123,7 @@ Status Database::insert(std::string tableName, Row row)
   }
 
   RowId rowId = rowIdResult.value();
+  SQLLITE_LOG_DEBUG("insert: table={} rowId={}", tableName, rowId);
   rows_[tableName][rowId] = std::move(normalized.value());
 
   for (const auto& index : indexes) {
@@ -192,6 +200,8 @@ std::vector<std::string> Database::tableNames() const
 
 Status Database::createIndex(IndexDefinition definition, const TableDefinition& table)
 {
+  SQLLITE_LOG_DEBUG("Database::createIndex: index={} table={} column={}",
+    definition.name, definition.tableName, definition.columnName);
   bool columnExists = false;
   std::size_t colIndex = 0;
   for (std::size_t i = 0; i < table.schema.columns.size(); ++i) {
@@ -203,6 +213,7 @@ Status Database::createIndex(IndexDefinition definition, const TableDefinition& 
   }
 
   if (!columnExists) {
+    SQLLITE_LOG_WARN("createIndex failed: column '{}' not found", definition.columnName);
     return Status::error("column does not exist");
   }
 
@@ -216,6 +227,7 @@ Status Database::createIndex(IndexDefinition definition, const TableDefinition& 
 
   auto tableRowsIter = rows_.find(tableName);
   if (tableRowsIter == rows_.end() || tableRowsIter->second.empty()) {
+    SQLLITE_LOG_DEBUG("createIndex: table has no existing rows to index");
     return save();
   }
 
@@ -223,10 +235,12 @@ Status Database::createIndex(IndexDefinition definition, const TableDefinition& 
     auto insertStatus = indexManager_.insert(def.name, row.values[colIndex], rowId);
     if (!insertStatus.isOk()) {
       indexManager_.dropIndex(def.name);
+      SQLLITE_LOG_WARN("createIndex failed: duplicate values exist");
       return Status::error("cannot create unique index: duplicate values exist");
     }
   }
 
+  SQLLITE_LOG_DEBUG("createIndex: rebuilt index from {} existing rows", tableRowsIter->second.size());
   return save();
 }
 
@@ -240,6 +254,7 @@ std::optional<IndexDefinition> Database::findIndexOnColumn(
 
 Result<std::size_t> Database::deleteRows(const std::string& tableName, std::optional<WhereCondition> where)
 {
+  SQLLITE_LOG_DEBUG("Database::deleteRows: table={}", tableName);
   const auto* table = catalog_.findTable(tableName);
   if (table == nullptr) {
     return Result<std::size_t>::failure("table does not exist");
@@ -362,12 +377,15 @@ Result<RowId> Database::assignRowId(const std::string& tableName)
 
 Status Database::load()
 {
+  SQLLITE_LOG_DEBUG("Database::load: path={}", path_.string());
   if (!std::filesystem::exists(path_)) {
+    SQLLITE_LOG_DEBUG("load: file does not exist, starting with empty database");
     return Status::ok();
   }
 
   std::ifstream input(path_);
   if (!input.is_open()) {
+    SQLLITE_LOG_WARN("load: failed to open database file");
     return Status::error("failed to open database file");
   }
 
@@ -510,13 +528,16 @@ Status Database::load()
     }
 
     rows_[tableName] = std::move(tableRows);
+    SQLLITE_LOG_DEBUG("loaded table: {} ({} rows)", tableName, tableRows.size());
   }
 
+  SQLLITE_LOG_INFO("database loaded from {}", path_.string());
   return Status::ok();
 }
 
 Status Database::save() const
 {
+  SQLLITE_LOG_DEBUG("Database::save: path={}", path_.string());
   std::ofstream output(path_, std::ios::trunc);
   if (!output.is_open()) {
     return Status::error("failed to write database file");
