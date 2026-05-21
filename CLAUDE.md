@@ -15,6 +15,14 @@ ctest --test-dir build                           # Run all tests
 ./build/sqllite demo.db                          # Run the REPL
 ```
 
+### Dependencies
+
+spdlog is required and installed via the system package manager (e.g. `sudo dnf install spdlog-devel` on Fedora).
+
+### Logging
+
+The project uses spdlog. Call `initLogger()` once at REPL startup. Logs go to both stderr and `logs/sqllite.log` (appended). Use `SQLLITE_LOG_DEBUG(...)` / `SQLLITE_LOG_INFO(...)` / `SQLLITE_LOG_WARN(...)` macros. The `logs/` directory is auto-created and git-ignored.
+
 ## Architecture
 
 The codebase follows a classic database pipeline: **Parser -> Executor -> Storage**, with a Catalog for metadata and an IndexManager for B+Tree indexes.
@@ -47,23 +55,36 @@ app/sqllite_cli.cpp
 - Non-equality operators (`!=`, `<`, `<=`, `>`, `>=`) always use full table scan.
 - `DELETE FROM ... [WHERE col op value]` removes rows. Without WHERE, all rows are deleted. With WHERE, only matching rows are removed. Index entries are cleaned up automatically.
 
+### Data types
+
+- `INT` / `INTEGER`: 64-bit signed integer.
+- `TEXT`: single-quoted UTF-8, escape `'` as `''`.
+- `DATE` / `DATETIME`: stored as `YYYY-MM-DD HH:mm:ss`; accepts `YYYY-MM-DD` on insert (auto-fills to `00:00:00`).
+
 ### Storage format
 
 Current format is a human-readable text file (`docs/file-format.md`): header `SQLLITE_DB_V1`, then TABLE/COLUMN/INDEX/DATA/ROW blocks with type-prefixed values (`i:`, `s:`, `d:`, `r:` for rowid). Will be replaced by binary pages when a pager is implemented.
 
 ### SQL subset
 
-Supported: `CREATE TABLE`, `CREATE UNIQUE INDEX`, `INSERT INTO ... VALUES`, `SELECT * FROM ... [WHERE col op value]`, `DELETE FROM ... [WHERE col op value]`. WHERE supports single conditions only (`=`, `!=`, `<`, `<=`, `>`, `>=`). See `docs/sql-subset.md` for details.
+Supported: `CREATE TABLE`, `CREATE UNIQUE INDEX`, `INSERT INTO ... VALUES`, `SELECT * FROM ... [WHERE col op value]`, `DELETE FROM ... [WHERE col op value]`. WHERE supports single conditions only (`=`, `!=`, `<`, `<=`, `>`, `>=`). Not yet supported: `AND`/`OR`, projections, expressions, non-unique indexes, multi-column indexes, `DROP INDEX`, `UPDATE`, transactions, concurrency. See `docs/sql-subset.md` for details.
 
 ## Testing
 
 Tests are in `tests/` with a custom harness (no external framework). `test_main.cpp` dispatches to per-file test functions. New test files must be added to both `CMakeLists.txt` and `test_main.cpp`.
 
+To run a single test file, rebuild only the test binary and run it directly:
+
+```sh
+cmake --build build --target sqllite_tests
+./build/sqllite_tests  # runs all tests
+```
+
 ## Directory structure
 
 | Path | Purpose |
 |---|---|
-| `include/sqllite/` | Public headers (types, parser, executor, catalog, database, repl, result, btree, index) |
+| `include/sqllite/` | Public headers (types, parser, executor, catalog, database, repl, result, btree, index, logger) |
 | `src/` | Implementation files organized by module (parser, executor, catalog, storage, cli, btree, index) |
 | `app/` | CLI entry point |
 | `tests/` | Unit tests (parser, executor, storage, date, btree, index) |
