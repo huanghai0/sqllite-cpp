@@ -103,6 +103,25 @@ void indexesForTable()
   assert(empty.empty());
 }
 
+void cloneIndexManagerIsIndependent()
+{
+  sqllite::IndexManager manager;
+  assert(manager.createIndex(sqllite::IndexDefinition{"idx1", "users", "id"}).isOk());
+
+  assert(manager.insert("idx1", std::int64_t{1}, 1).isOk());
+  assert(manager.insert("idx1", std::int64_t{2}, 2).isOk());
+
+  auto cloned = manager.clone();
+
+  assert(cloned.hasIndex("idx1"));
+  assert(cloned.lookup("idx1", std::int64_t{1}).value() == 1);
+  assert(cloned.indexNames().size() == manager.indexNames().size());
+
+  assert(cloned.remove("idx1", std::int64_t{1}).isOk());
+  assert(!cloned.lookup("idx1", std::int64_t{1}).isOk());
+  assert(manager.lookup("idx1", std::int64_t{1}).value() == 1);
+}
+
 } // namespace
 
 void runIndexTests()
@@ -114,4 +133,5 @@ void runIndexTests()
   duplicateInsertRejected();
   containsWorks();
   indexesForTable();
+  cloneIndexManagerIsIndependent();
 }

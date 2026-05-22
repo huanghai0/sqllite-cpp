@@ -40,6 +40,8 @@ public:
   // Drop an index entirely (used for rollback on createIndex failure).
   void dropIndex(const std::string& indexName);
 
+  [[nodiscard]] IndexManager clone() const;
+
 private:
   std::map<std::string, IndexDefinition> definitions_;
   std::map<std::string, BPlusTree> trees_;

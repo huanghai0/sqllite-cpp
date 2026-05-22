@@ -136,4 +136,14 @@ void IndexManager::dropIndex(const std::string& indexName)
   definitions_.erase(indexName);
 }
 
+IndexManager IndexManager::clone() const
+{
+  IndexManager cloned;
+  cloned.definitions_ = definitions_;
+  for (const auto& [name, tree] : trees_) {
+    cloned.trees_[name] = tree.clone();
+  }
+  return cloned;
+}
+
 } // namespace sqllite
