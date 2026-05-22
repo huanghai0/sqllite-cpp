@@ -62,6 +62,9 @@ public:
   // Remove a key from the tree. Returns error if key not found.
   [[nodiscard]] Status remove(const Value& key);
 
+  // Return a deep copy of this tree, including relinked nextLeaf pointers.
+  [[nodiscard]] BPlusTree clone() const;
+
 private:
   uint32_t order_;
   std::unique_ptr<BTreeNode> root_;

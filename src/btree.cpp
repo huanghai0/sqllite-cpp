@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <sstream>
@@ -354,6 +355,58 @@ Status BPlusTree::remove(const Value& key)
   }
 
   return Status::ok();
+}
+
+BPlusTree BPlusTree::clone() const
+{
+  BPlusTree cloned(order_);
+  if (root_ == nullptr) {
+    return cloned;
+  }
+
+  std::function<BTreeNode*(const BTreeNode*)> cloneNode =
+    [&](const BTreeNode* node) -> BTreeNode* {
+    if (node == nullptr) return nullptr;
+    if (node->isLeaf()) {
+      const auto* leaf = static_cast<const BTreeLeaf*>(node);
+      auto* clone = new BTreeLeaf();
+      clone->keys = leaf->keys;
+      clone->rowIds = leaf->rowIds;
+      clone->nextLeaf = nullptr;
+      return clone;
+    }
+    const auto* internal = static_cast<const BTreeInternal*>(node);
+    auto* clone = new BTreeInternal();
+    for (const auto& key : internal->keys) {
+      clone->keys.push_back(key);
+    }
+    for (const auto& child : internal->children) {
+      clone->children.push_back(std::unique_ptr<BTreeNode>(cloneNode(child.get())));
+    }
+    return clone;
+  };
+
+  cloned.root_ = std::unique_ptr<BTreeNode>(cloneNode(root_.get()));
+
+  std::vector<BTreeLeaf*> clonedLeaves;
+  auto collectLeaves = [&](auto& self, BTreeNode* node) -> void {
+    if (node == nullptr) return;
+    if (node->isLeaf()) {
+      clonedLeaves.push_back(static_cast<BTreeLeaf*>(node));
+      return;
+    }
+    auto* internal = static_cast<BTreeInternal*>(node);
+    for (auto& child : internal->children) {
+      self(self, child.get());
+    }
+  };
+  collectLeaves(collectLeaves, cloned.root_.get());
+
+  for (std::size_t i = 0; i + 1 < clonedLeaves.size(); ++i) {
+    clonedLeaves[i]->nextLeaf = clonedLeaves[i + 1];
+  }
+
+  return cloned;
 }
 
 } // namespace sqllite

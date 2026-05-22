@@ -140,6 +140,33 @@ void buildFromSortedData()
   }
 }
 
+void cloneTreeMatchesOriginal()
+{
+  sqllite::BPlusTree tree(4);
+  tree.insert(sqllite::Value(std::int64_t{1}), 10);
+  tree.insert(sqllite::Value(std::int64_t{2}), 20);
+  tree.insert(sqllite::Value(std::int64_t{3}), 30);
+
+  auto cloned = tree.clone();
+
+  assert(cloned.size() == tree.size());
+  assert(cloned.search(sqllite::Value(std::int64_t{1})).value() == 10);
+  assert(cloned.search(sqllite::Value(std::int64_t{2})).value() == 20);
+  assert(cloned.search(sqllite::Value(std::int64_t{3})).value() == 30);
+
+  assert(cloned.remove(sqllite::Value(std::int64_t{2})).isOk());
+  assert(cloned.size() == 2);
+  assert(tree.size() == 3);
+  assert(tree.search(sqllite::Value(std::int64_t{2})).value() == 20);
+}
+
+void cloneEmptyTreeIsEmpty()
+{
+  sqllite::BPlusTree tree(4);
+  auto cloned = tree.clone();
+  assert(cloned.empty());
+}
+
 } // namespace
 
 void runBTreeTests()
@@ -153,4 +180,6 @@ void runBTreeTests()
   serializeRoundTrip();
   serializeWithTextKeys();
   buildFromSortedData();
+  cloneTreeMatchesOriginal();
+  cloneEmptyTreeIsEmpty();
 }
