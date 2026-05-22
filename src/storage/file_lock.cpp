@@ -21,6 +21,7 @@ FileLock::~FileLock()
   }
   if (fd_ >= 0) {
     ::close(fd_);
+    fd_ = -1;
   }
 }
 
@@ -65,7 +66,9 @@ void FileLock::unlock()
   fl.l_start = 0;
   fl.l_len = 0;
 
-  ::fcntl(fd_, F_SETLK, &fl);
+  if (::fcntl(fd_, F_SETLK, &fl) == -1) {
+    return;
+  }
   locked_ = false;
 }
 

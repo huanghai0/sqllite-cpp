@@ -6,6 +6,8 @@
 
 namespace sqllite {
 
+// FileLock is NOT thread-safe. Caller must provide external synchronization
+// (e.g. std::mutex) when used from multiple threads.
 class FileLock {
 public:
   explicit FileLock(std::filesystem::path dbPath);
