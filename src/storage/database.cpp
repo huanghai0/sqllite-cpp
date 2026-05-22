@@ -87,11 +87,9 @@ Status Database::commitTransaction()
   }
 
   const auto saveStatus = save();
-  if (saveStatus.isOk()) {
-    transactionState_.reset();
-    inTransaction_ = false;
-    fileLock_->unlock();
-  }
+  transactionState_.reset();
+  inTransaction_ = false;
+  fileLock_->unlock();
   return saveStatus;
 }
 

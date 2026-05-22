@@ -67,6 +67,7 @@ void FileLock::unlock()
   fl.l_len = 0;
 
   if (::fcntl(fd_, F_SETLK, &fl) == -1) {
+    locked_ = false;
     return;
   }
   locked_ = false;
