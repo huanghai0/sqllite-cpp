@@ -527,6 +527,151 @@ void updatePreservesDataAfterReopen()
   std::filesystem::remove(path);
 }
 
+void executeBeginTransactionSucceeds()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+
+  auto statement = parser.parseStatement("BEGIN;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+
+  std::filesystem::remove(path);
+}
+
+void executeCommitOutsideTransactionFails()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+
+  auto statement = parser.parseStatement("COMMIT;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(!result.success);
+
+  std::filesystem::remove(path);
+}
+
+void executeRollbackOutsideTransactionFails()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+
+  auto statement = parser.parseStatement("ROLLBACK;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(!result.success);
+
+  std::filesystem::remove(path);
+}
+
+void executeTransactionRollbackViaExecutor()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+
+  executeSql(parser, executor, "BEGIN;");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+
+  auto rollbackStmt = parser.parseStatement("ROLLBACK;");
+  assert(rollbackStmt.isOk());
+  const auto rollbackResult = executor.execute(rollbackStmt.value());
+  assert(rollbackResult.success);
+
+  auto selectStmt = parser.parseStatement("SELECT * FROM users;");
+  assert(selectStmt.isOk());
+  const auto selectResult = executor.execute(selectStmt.value());
+  assert(selectResult.success);
+  assert(selectResult.rows.size() == 1);
+
+  std::filesystem::remove(path);
+}
+
+void executeTransactionCommitViaExecutorPersists()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  {
+    auto database = sqllite::Database::open(path);
+    assert(database.isOk());
+
+    sqllite::Parser parser;
+    sqllite::Executor executor(database.value());
+    executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+
+    executeSql(parser, executor, "BEGIN;");
+    executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+
+    auto commitStmt = parser.parseStatement("COMMIT;");
+    assert(commitStmt.isOk());
+    const auto commitResult = executor.execute(commitStmt.value());
+    assert(commitResult.success);
+  }
+
+  {
+    auto database = sqllite::Database::open(path);
+    assert(database.isOk());
+
+    auto rows = database.value().selectAll("users");
+    assert(rows.isOk());
+    assert(rows.value().size() == 1);
+  }
+
+  std::filesystem::remove(path);
+}
+
+void executeNestedBeginFailsViaExecutor()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "BEGIN;");
+
+  auto nestedStmt = parser.parseStatement("BEGIN;");
+  assert(nestedStmt.isOk());
+  const auto result = executor.execute(nestedStmt.value());
+  assert(!result.success);
+
+  std::filesystem::remove(path);
+}
+
 } // namespace
 
 void runExecutorTests()
@@ -551,4 +696,10 @@ void runExecutorTests()
   updateWithUnknownColumnFails();
   updateTypeMismatchFails();
   updatePreservesDataAfterReopen();
+  executeBeginTransactionSucceeds();
+  executeCommitOutsideTransactionFails();
+  executeRollbackOutsideTransactionFails();
+  executeTransactionRollbackViaExecutor();
+  executeTransactionCommitViaExecutorPersists();
+  executeNestedBeginFailsViaExecutor();
 }

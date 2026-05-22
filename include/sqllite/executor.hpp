@@ -29,6 +29,10 @@ private:
   [[nodiscard]] ExecutionResult executeDelete(const DeleteStatement& statement);
   [[nodiscard]] ExecutionResult executeUpdate(const UpdateStatement& statement);
 
+  [[nodiscard]] ExecutionResult executeBeginTransaction(const BeginTransactionStatement& statement);
+  [[nodiscard]] ExecutionResult executeCommit(const CommitStatement& statement);
+  [[nodiscard]] ExecutionResult executeRollback(const RollbackStatement& statement);
+
   Database& database_;
 };
 

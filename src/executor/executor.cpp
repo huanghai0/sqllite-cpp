@@ -124,11 +124,11 @@ ExecutionResult Executor::execute(const Statement& statement)
       } else if constexpr (std::is_same_v<StatementType, CreateIndexStatement>) {
         return executeCreateIndex(typedStatement);
       } else if constexpr (std::is_same_v<StatementType, BeginTransactionStatement>) {
-        return ok("transaction started");
+        return executeBeginTransaction(typedStatement);
       } else if constexpr (std::is_same_v<StatementType, CommitStatement>) {
-        return ok("transaction committed");
+        return executeCommit(typedStatement);
       } else if constexpr (std::is_same_v<StatementType, RollbackStatement>) {
-        return ok("transaction rolled back");
+        return executeRollback(typedStatement);
       }
     },
     statement);
@@ -309,6 +309,39 @@ ExecutionResult Executor::executeUpdate(const UpdateStatement& statement)
 
   SQLLITE_LOG_INFO("updated {} row(s) in {}", result.value(), statement.tableName);
   return ok(std::to_string(result.value()) + " row(s) updated");
+}
+
+ExecutionResult Executor::executeBeginTransaction(const BeginTransactionStatement&)
+{
+  SQLLITE_LOG_DEBUG("executing BeginTransaction");
+  const auto status = database_.beginTransaction();
+  if (!status.isOk()) {
+    SQLLITE_LOG_WARN("BeginTransaction failed: {}", status.message());
+    return fail(status.message());
+  }
+  return ok("transaction started");
+}
+
+ExecutionResult Executor::executeCommit(const CommitStatement&)
+{
+  SQLLITE_LOG_DEBUG("executing Commit");
+  const auto status = database_.commitTransaction();
+  if (!status.isOk()) {
+    SQLLITE_LOG_WARN("Commit failed: {}", status.message());
+    return fail(status.message());
+  }
+  return ok("transaction committed");
+}
+
+ExecutionResult Executor::executeRollback(const RollbackStatement&)
+{
+  SQLLITE_LOG_DEBUG("executing Rollback");
+  const auto status = database_.rollbackTransaction();
+  if (!status.isOk()) {
+    SQLLITE_LOG_WARN("Rollback failed: {}", status.message());
+    return fail(status.message());
+  }
+  return ok("transaction rolled back");
 }
 
 } // namespace sqllite
