@@ -59,12 +59,16 @@ struct UpdateStatement {
   std::optional<WhereCondition> where;
 };
 
+struct BeginTransactionStatement {};
+struct CommitStatement {};
+struct RollbackStatement {};
+
 struct CreateIndexStatement {
   std::string indexName;
   std::string tableName;
   std::string columnName;
 };
 
-using Statement = std::variant<CreateTableStatement, InsertStatement, SelectStatement, DeleteStatement, CreateIndexStatement, UpdateStatement>;
+using Statement = std::variant<CreateTableStatement, InsertStatement, SelectStatement, DeleteStatement, CreateIndexStatement, UpdateStatement, BeginTransactionStatement, CommitStatement, RollbackStatement>;
 
 } // namespace sqllite

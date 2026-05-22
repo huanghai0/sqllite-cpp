@@ -180,6 +180,30 @@ void parsesUpdateWithoutWhere()
   assert(!statement.where.has_value());
 }
 
+void parsesBeginTransaction()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("BEGIN;");
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::BeginTransactionStatement>(result.value()));
+}
+
+void parsesCommit()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("COMMIT;");
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::CommitStatement>(result.value()));
+}
+
+void parsesRollback()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("ROLLBACK;");
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::RollbackStatement>(result.value()));
+}
+
 } // namespace
 
 void runParserTests()
@@ -195,4 +219,7 @@ void runParserTests()
   parsesUpdateWithWhere();
   parsesUpdateMultipleAssignments();
   parsesUpdateWithoutWhere();
+  parsesBeginTransaction();
+  parsesCommit();
+  parsesRollback();
 }

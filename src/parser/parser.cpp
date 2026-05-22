@@ -545,6 +545,33 @@ private:
   });
 }
 
+[[nodiscard]] Result<Statement> parseBegin(TokenCursor& cursor)
+{
+  [[maybe_unused]] const auto consumedSemicolon = cursor.match(TokenType::Semicolon);
+  if (!cursor.isAtEnd()) {
+    return Result<Statement>::failure("unexpected tokens after BEGIN");
+  }
+  return Result<Statement>::success(BeginTransactionStatement{});
+}
+
+[[nodiscard]] Result<Statement> parseCommit(TokenCursor& cursor)
+{
+  [[maybe_unused]] const auto consumedSemicolon = cursor.match(TokenType::Semicolon);
+  if (!cursor.isAtEnd()) {
+    return Result<Statement>::failure("unexpected tokens after COMMIT");
+  }
+  return Result<Statement>::success(CommitStatement{});
+}
+
+[[nodiscard]] Result<Statement> parseRollback(TokenCursor& cursor)
+{
+  [[maybe_unused]] const auto consumedSemicolon = cursor.match(TokenType::Semicolon);
+  if (!cursor.isAtEnd()) {
+    return Result<Statement>::failure("unexpected tokens after ROLLBACK");
+  }
+  return Result<Statement>::success(RollbackStatement{});
+}
+
 [[nodiscard]] Result<Statement> parseCreateIndex(TokenCursor& cursor)
 {
   if (!cursor.matchKeyword("INDEX")) {
@@ -672,6 +699,18 @@ private:
     }
 
     return statement;
+  }
+
+  if (cursor.matchKeyword("BEGIN")) {
+    return parseBegin(cursor);
+  }
+
+  if (cursor.matchKeyword("COMMIT")) {
+    return parseCommit(cursor);
+  }
+
+  if (cursor.matchKeyword("ROLLBACK")) {
+    return parseRollback(cursor);
   }
 
   return Result<Statement>::failure("unsupported statement");

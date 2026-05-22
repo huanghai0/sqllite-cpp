@@ -123,6 +123,12 @@ ExecutionResult Executor::execute(const Statement& statement)
         return executeUpdate(typedStatement);
       } else if constexpr (std::is_same_v<StatementType, CreateIndexStatement>) {
         return executeCreateIndex(typedStatement);
+      } else if constexpr (std::is_same_v<StatementType, BeginTransactionStatement>) {
+        return ok("transaction started");
+      } else if constexpr (std::is_same_v<StatementType, CommitStatement>) {
+        return ok("transaction committed");
+      } else if constexpr (std::is_same_v<StatementType, RollbackStatement>) {
+        return ok("transaction rolled back");
       }
     },
     statement);
