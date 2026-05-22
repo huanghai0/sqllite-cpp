@@ -386,6 +386,173 @@ void noSaveDuringTransaction()
   std::filesystem::remove(path);
 }
 
+void rollbackRestoresSnapshot()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::TableDefinition table{
+    "users",
+    { {
+      { "id", sqllite::DataType::Integer },
+      { "name", sqllite::DataType::Text },
+    } }
+  };
+  assert(database.value().createTable(std::move(table)).isOk());
+  assert(database.value().insert("users", { { std::int64_t{1}, std::string("alice") } }).isOk());
+
+  assert(database.value().beginTransaction().isOk());
+  assert(database.value().insert("users", { { std::int64_t{2}, std::string("bob") } }).isOk());
+  assert(database.value().insert("users", { { std::int64_t{3}, std::string("charlie") } }).isOk());
+
+  auto status = database.value().rollbackTransaction();
+  assert(status.isOk());
+
+  auto rows = database.value().selectAll("users");
+  assert(rows.isOk());
+  assert(rows.value().size() == 1);
+  assert(std::get<std::string>(rows.value()[0].values[1]) == "alice");
+
+  std::filesystem::remove(path);
+}
+
+void commitPersistsChanges()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  {
+    auto database = sqllite::Database::open(path);
+    assert(database.isOk());
+
+    sqllite::TableDefinition table{
+      "users",
+      { {
+        { "id", sqllite::DataType::Integer },
+        { "name", sqllite::DataType::Text },
+      } }
+    };
+    assert(database.value().createTable(std::move(table)).isOk());
+
+    assert(database.value().beginTransaction().isOk());
+    assert(database.value().insert("users", { { std::int64_t{1}, std::string("alice") } }).isOk());
+    assert(database.value().insert("users", { { std::int64_t{2}, std::string("bob") } }).isOk());
+
+    assert(database.value().commitTransaction().isOk());
+  }
+
+  {
+    auto database = sqllite::Database::open(path);
+    assert(database.isOk());
+
+    auto rows = database.value().selectAll("users");
+    assert(rows.isOk());
+    assert(rows.value().size() == 2);
+  }
+
+  std::filesystem::remove(path);
+}
+
+void commitOutsideTransactionFails()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  auto status = database.value().commitTransaction();
+  assert(!status.isOk());
+
+  std::filesystem::remove(path);
+}
+
+void rollbackOutsideTransactionFails()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  auto status = database.value().rollbackTransaction();
+  assert(!status.isOk());
+
+  std::filesystem::remove(path);
+}
+
+void rollbackRestoresIndexState()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::TableDefinition table{
+    "users",
+    { {
+      { "id", sqllite::DataType::Integer },
+    } }
+  };
+  assert(database.value().createTable(table).isOk());
+  assert(database.value().createIndex(
+    sqllite::IndexDefinition{"idx_users_id", "users", "id"},
+    table
+  ).isOk());
+  assert(database.value().insert("users", { { std::int64_t{1} } }).isOk());
+
+  assert(database.value().beginTransaction().isOk());
+  assert(!database.value().insert("users", { { std::int64_t{1} } }).isOk());
+
+  assert(database.value().rollbackTransaction().isOk());
+
+  auto rows = database.value().selectAll("users");
+  assert(rows.isOk());
+  assert(rows.value().size() == 1);
+
+  std::filesystem::remove(path);
+}
+
+void rollbackAfterDeleteRestoresDeletedRows()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::TableDefinition table{
+    "users",
+    { {
+      { "id", sqllite::DataType::Integer },
+      { "name", sqllite::DataType::Text },
+    } }
+  };
+  assert(database.value().createTable(std::move(table)).isOk());
+  assert(database.value().insert("users", { { std::int64_t{1}, std::string("alice") } }).isOk());
+  assert(database.value().insert("users", { { std::int64_t{2}, std::string("bob") } }).isOk());
+
+  assert(database.value().beginTransaction().isOk());
+  auto deleteResult = database.value().deleteRows(
+    "users",
+    sqllite::WhereCondition{"id", sqllite::ComparisonOperator::Equal, std::int64_t{1}}
+  );
+  assert(deleteResult.isOk());
+  assert(deleteResult.value() == 1);
+
+  assert(database.value().rollbackTransaction().isOk());
+
+  auto rows = database.value().selectAll("users");
+  assert(rows.isOk());
+  assert(rows.value().size() == 2);
+
+  std::filesystem::remove(path);
+}
+
 } // namespace
 
 void runStorageTests()
@@ -402,4 +569,10 @@ void runStorageTests()
   beginTransactionSetsInTransaction();
   nestedBeginFails();
   noSaveDuringTransaction();
+  rollbackRestoresSnapshot();
+  commitPersistsChanges();
+  commitOutsideTransactionFails();
+  rollbackOutsideTransactionFails();
+  rollbackRestoresIndexState();
+  rollbackAfterDeleteRestoresDeletedRows();
 }
