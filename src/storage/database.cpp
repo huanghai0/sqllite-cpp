@@ -50,14 +50,22 @@ constexpr auto kEndIndexMarker = "END_INDEX";
 } // namespace
 
 Database::Database(std::filesystem::path path)
-  : path_(std::move(path))
+  : path_(std::move(path)),
+    writeMutex_(std::make_unique<std::mutex>()),
+    fileLock_(std::make_unique<FileLock>(path))
 {
 }
 
 Status Database::beginTransaction()
 {
+  std::lock_guard<std::mutex> lock(*writeMutex_);
   if (inTransaction_) {
     return Status::error("cannot start a transaction while one is already active");
+  }
+
+  auto lockStatus = fileLock_->tryLock();
+  if (!lockStatus.isOk()) {
+    return lockStatus;
   }
 
   TransactionState snapshot;
@@ -73,6 +81,7 @@ Status Database::beginTransaction()
 
 Status Database::commitTransaction()
 {
+  std::lock_guard<std::mutex> lock(*writeMutex_);
   if (!inTransaction_) {
     return Status::error("no active transaction");
   }
@@ -81,12 +90,14 @@ Status Database::commitTransaction()
   if (saveStatus.isOk()) {
     transactionState_.reset();
     inTransaction_ = false;
+    fileLock_->unlock();
   }
   return saveStatus;
 }
 
 Status Database::rollbackTransaction()
 {
+  std::lock_guard<std::mutex> lock(*writeMutex_);
   if (!inTransaction_ || !transactionState_.has_value()) {
     return Status::error("no active transaction");
   }
@@ -97,6 +108,7 @@ Status Database::rollbackTransaction()
   indexManager_.setFromClone(*transactionState_->indexManager);
   transactionState_.reset();
   inTransaction_ = false;
+  fileLock_->unlock();
   return Status::ok();
 }
 
@@ -113,6 +125,7 @@ Result<Database> Database::open(std::filesystem::path path)
 
 Status Database::createTable(TableDefinition table)
 {
+  std::lock_guard<std::mutex> lock(*writeMutex_);
   SQLLITE_LOG_DEBUG("Database::createTable: table={}", table.name);
   const auto tableName = table.name;
   const auto status = catalog_.createTable(std::move(table));
@@ -126,11 +139,16 @@ Status Database::createTable(TableDefinition table)
   if (inTransaction_) {
     return Status::ok();
   }
+  FileLockGuard fileLock(*fileLock_);
+  if (!fileLock.acquired()) {
+    return Status::error("database is locked");
+  }
   return save();
 }
 
 Status Database::insert(std::string tableName, Row row)
 {
+  std::lock_guard<std::mutex> lock(*writeMutex_);
   const auto* table = catalog_.findTable(tableName);
   if (table == nullptr) {
     SQLLITE_LOG_WARN("insert failed: table '{}' not found", tableName);
@@ -197,6 +215,10 @@ Status Database::insert(std::string tableName, Row row)
   if (inTransaction_) {
     return Status::ok();
   }
+  FileLockGuard fileLock(*fileLock_);
+  if (!fileLock.acquired()) {
+    return Status::error("database is locked");
+  }
   return save();
 }
 
@@ -256,6 +278,7 @@ std::vector<std::string> Database::tableNames() const
 
 Status Database::createIndex(IndexDefinition definition, const TableDefinition& table)
 {
+  std::lock_guard<std::mutex> lock(*writeMutex_);
   SQLLITE_LOG_DEBUG("Database::createIndex: index={} table={} column={}",
     definition.name, definition.tableName, definition.columnName);
   bool columnExists = false;
@@ -287,6 +310,10 @@ Status Database::createIndex(IndexDefinition definition, const TableDefinition& 
     if (inTransaction_) {
       return Status::ok();
     }
+    FileLockGuard fileLock(*fileLock_);
+    if (!fileLock.acquired()) {
+      return Status::error("database is locked");
+    }
     return save();
   }
 
@@ -303,6 +330,10 @@ Status Database::createIndex(IndexDefinition definition, const TableDefinition& 
   if (inTransaction_) {
     return Status::ok();
   }
+  FileLockGuard fileLock(*fileLock_);
+  if (!fileLock.acquired()) {
+    return Status::error("database is locked");
+  }
   return save();
 }
 
@@ -316,6 +347,7 @@ std::optional<IndexDefinition> Database::findIndexOnColumn(
 
 Result<std::size_t> Database::deleteRows(const std::string& tableName, std::optional<WhereCondition> where)
 {
+  std::lock_guard<std::mutex> lock(*writeMutex_);
   SQLLITE_LOG_DEBUG("Database::deleteRows: table={}", tableName);
   const auto* table = catalog_.findTable(tableName);
   if (table == nullptr) {
@@ -419,6 +451,10 @@ Result<std::size_t> Database::deleteRows(const std::string& tableName, std::opti
 
   Status saveStatus = Status::ok();
   if (!inTransaction_) {
+    FileLockGuard fileLock(*fileLock_);
+    if (!fileLock.acquired()) {
+      return Result<std::size_t>::failure("database is locked");
+    }
     saveStatus = save();
   }
   if (!saveStatus.isOk()) {
@@ -430,6 +466,7 @@ Result<std::size_t> Database::deleteRows(const std::string& tableName, std::opti
 
 Result<std::size_t> Database::updateRows(const std::string& tableName, const std::vector<Assignment>& assignments, std::optional<WhereCondition> where)
 {
+  std::lock_guard<std::mutex> lock(*writeMutex_);
   SQLLITE_LOG_DEBUG("Database::updateRows: table={}", tableName);
   const auto* table = catalog_.findTable(tableName);
   if (table == nullptr) {
@@ -642,6 +679,10 @@ Result<std::size_t> Database::updateRows(const std::string& tableName, const std
 
   Status saveStatus = Status::ok();
   if (!inTransaction_) {
+    FileLockGuard fileLock(*fileLock_);
+    if (!fileLock.acquired()) {
+      return Result<std::size_t>::failure("database is locked");
+    }
     saveStatus = save();
   }
   if (!saveStatus.isOk()) {

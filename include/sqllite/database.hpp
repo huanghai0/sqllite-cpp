@@ -5,10 +5,12 @@
 #include "sqllite/result.hpp"
 #include "sqllite/statement.hpp"
 #include "sqllite/types.hpp"
+#include "sqllite/file_lock.hpp"
 
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -64,6 +66,8 @@ private:
   IndexManager indexManager_;
   bool inTransaction_ = false;
   std::optional<TransactionState> transactionState_;
+  std::unique_ptr<std::mutex> writeMutex_;
+  std::unique_ptr<FileLock> fileLock_;
 };
 
 } // namespace sqllite
