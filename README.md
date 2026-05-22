@@ -1,6 +1,6 @@
 # sqllite
 
-`sqllite` 是一个用于学习数据库内核的 C++20 SQLite clone。当前阶段支持 `CREATE TABLE`、`CREATE UNIQUE INDEX`、`INSERT`、`SELECT`、`DELETE`、`UPDATE`（均含单条件 `WHERE` 过滤）、基于 B+Tree 的唯一索引查找、单文件持久化，以及 `INT`/`TEXT`/`DATE` 数据类型。
+`sqllite` 是一个用于学习数据库内核的 C++20 SQLite clone。当前阶段支持 `CREATE TABLE`、`CREATE UNIQUE INDEX`、`INSERT`、`SELECT`、`UPDATE`、`DELETE`（均含单条件 `WHERE`）、`BEGIN`/`COMMIT`/`ROLLBACK` 事务、基于 B+Tree 的唯一索引查找、单文件持久化、`INT`/`TEXT`/`DATE` 数据类型，以及并发写入保护（进程内 `std::mutex` + 跨进程 `fcntl` 文件锁）。
 
 ## 构建
 
