@@ -16,6 +16,9 @@ namespace {
     if constexpr (std::is_same_v<T, InsertStatement>) return "Insert";
     if constexpr (std::is_same_v<T, SelectStatement>) return "Select";
     if constexpr (std::is_same_v<T, DeleteStatement>) return "Delete";
+    if constexpr (std::is_same_v<T, BeginTransactionStatement>) return "BeginTransaction";
+    if constexpr (std::is_same_v<T, CommitStatement>) return "Commit";
+    if constexpr (std::is_same_v<T, RollbackStatement>) return "Rollback";
     return "Unknown";
   }, statement);
 }
@@ -110,6 +113,11 @@ Repl::MetaCommandResult Repl::handleMetaCommand(const std::string& line)
     output_ << "  SELECT * FROM name;\n";
     output_ << "  SELECT * FROM name WHERE id >= 1;\n";
     output_ << "  DELETE FROM name WHERE id = 1;\n";
+    output_ << "  UPDATE table SET col = val WHERE col = val;\n";
+    output_ << "  CREATE UNIQUE INDEX idx_name ON table(col);\n";
+    output_ << "  BEGIN;\n";
+    output_ << "  COMMIT;\n";
+    output_ << "  ROLLBACK;\n";
     return MetaCommandResult::Continue;
   }
 
