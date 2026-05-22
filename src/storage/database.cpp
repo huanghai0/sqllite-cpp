@@ -4,6 +4,9 @@
 #include "sqllite/date.hpp"
 #include "storage/serializer.hpp"
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -823,12 +826,12 @@ Status Database::load()
 Status Database::save() const
 {
   SQLLITE_LOG_DEBUG("Database::save: path={}", path_.string());
-  std::ofstream output(path_, std::ios::trunc);
-  if (!output.is_open()) {
-    return Status::error("failed to write database file");
-  }
 
-  output << kHeader << '\n';
+  const auto tmpPath = std::filesystem::path(path_.string() + ".tmp");
+
+  std::ostringstream buffer;
+
+  buffer << kHeader << '\n';
 
   for (const auto& tableName : catalog_.tableNames()) {
     auto table = tableDefinition(tableName);
@@ -836,35 +839,73 @@ Status Database::save() const
       return Status::error(table.error());
     }
 
-    output << kTablePrefix << table.value().name << '\n';
+    buffer << kTablePrefix << table.value().name << '\n';
     for (const auto& column : table.value().schema.columns) {
-      output << kColumnPrefix << column.name << ' ' << toString(column.type) << '\n';
+      buffer << kColumnPrefix << column.name << ' ' << toString(column.type) << '\n';
     }
 
     auto indexes = indexManager_.indexesForTable(tableName);
     for (const auto& index : indexes) {
-      output << kIndexPrefix << index.name << " ON " << index.columnName << " UNIQUE" << '\n';
+      buffer << kIndexPrefix << index.name << " ON " << index.columnName << " UNIQUE" << '\n';
     }
 
-    output << kDataMarker << '\n';
+    buffer << kDataMarker << '\n';
 
     const auto rowIter = rows_.find(tableName);
     if (rowIter != rows_.end()) {
       for (const auto& [rowId, row] : rowIter->second) {
-        output << kRowPrefix << storage::serializeRow(rowId, row) << '\n';
+        buffer << kRowPrefix << storage::serializeRow(rowId, row) << '\n';
       }
 
       for (const auto& index : indexes) {
         const auto* tree = indexManager_.getTree(index.name);
         if (tree != nullptr) {
-          output << kIndexDataMarker << index.name << '\n';
-          output << tree->serialize() << '\n';
-          output << kEndIndexMarker << '\n';
+          buffer << kIndexDataMarker << index.name << '\n';
+          buffer << tree->serialize() << '\n';
+          buffer << kEndIndexMarker << '\n';
         }
       }
     }
 
-    output << kEndTableMarker << '\n';
+    buffer << kEndTableMarker << '\n';
+  }
+
+  const std::string content = buffer.str();
+
+  const int fd = ::open(tmpPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0) {
+    return Status::error("failed to write database file");
+  }
+
+  const char* ptr = content.data();
+  std::size_t remaining = content.size();
+  while (remaining > 0) {
+    const ssize_t written = ::write(fd, ptr, remaining);
+    if (written < 0) {
+      ::close(fd);
+      return Status::error("failed to write database file");
+    }
+    ptr += written;
+    remaining -= static_cast<std::size_t>(written);
+  }
+
+  if (::fsync(fd) != 0) {
+    ::close(fd);
+    return Status::error("failed to fsync database file");
+  }
+
+  ::close(fd);
+
+  std::error_code ec;
+  std::filesystem::rename(tmpPath, path_, ec);
+  if (ec) {
+    return Status::error("failed to atomically replace database file: " + ec.message());
+  }
+
+  const auto dirFd = ::open(path_.parent_path().c_str(), O_RDONLY);
+  if (dirFd >= 0) {
+    ::fsync(dirFd);
+    ::close(dirFd);
   }
 
   return Status::ok();
