@@ -25,6 +25,7 @@ add_library(
   src/date.cpp
   src/storage/database.cpp
   src/storage/serializer.cpp
+  src/storage/file_lock.cpp
   src/types.cpp
 )
 
