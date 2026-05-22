@@ -70,25 +70,31 @@ Status Database::beginTransaction()
 
 Status Database::commitTransaction()
 {
-  inTransaction_ = false;
-  transactionState_ = std::nullopt;
-  return save();
+  if (!inTransaction_) {
+    return Status::error("no active transaction");
+  }
+
+  const auto saveStatus = save();
+  if (saveStatus.isOk()) {
+    transactionState_.reset();
+    inTransaction_ = false;
+  }
+  return saveStatus;
 }
 
 Status Database::rollbackTransaction()
 {
   if (!inTransaction_ || !transactionState_.has_value()) {
-    return Status::error("no active transaction to roll back");
+    return Status::error("no active transaction");
   }
 
   rows_ = std::move(transactionState_->rows);
   nextRowId_ = std::move(transactionState_->nextRowId);
   catalog_ = std::move(transactionState_->catalog);
   indexManager_.setFromClone(*transactionState_->indexManager);
-
+  transactionState_.reset();
   inTransaction_ = false;
-  transactionState_ = std::nullopt;
-  return save();
+  return Status::ok();
 }
 
 Result<Database> Database::open(std::filesystem::path path)
