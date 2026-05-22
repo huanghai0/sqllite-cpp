@@ -1,6 +1,6 @@
 # sqllite
 
-`sqllite` 是一个用于学习数据库内核的 C++20 SQLite clone。当前阶段聚焦 CLI MVP：建表、插入、全表查询和单文件持久化。
+`sqllite` 是一个用于学习数据库内核的 C++20 SQLite clone。当前阶段为 CLI MVP，支持 `CREATE TABLE`、`CREATE UNIQUE INDEX`、`INSERT`、`SELECT`、`DELETE`（含单条件 `WHERE` 过滤）、基于 B+Tree 的唯一索引查找、单文件持久化，以及 `INT`/`TEXT`/`DATE` 数据类型。
 
 ## 构建
 
@@ -33,3 +33,5 @@ SELECT * FROM users;
 - `src/executor/`：语句执行分发。
 - `src/catalog/`：表结构元数据。
 - `src/storage/`：简化行存储和数据库文件读写。
+- `src/btree/`：B+Tree 数据结构（插入、查找、序列化/反序列化）。
+- `src/index/`：唯一索引管理，维护列级 B+Tree 索引。
