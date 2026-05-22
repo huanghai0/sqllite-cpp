@@ -902,7 +902,8 @@ Status Database::save() const
     return Status::error("failed to atomically replace database file: " + ec.message());
   }
 
-  const auto dirFd = ::open(path_.parent_path().c_str(), O_RDONLY);
+  const auto parentDir = path_.parent_path().empty() ? std::filesystem::path(".") : path_.parent_path();
+  const auto dirFd = ::open(parentDir.c_str(), O_RDONLY);
   if (dirFd >= 0) {
     ::fsync(dirFd);
     ::close(dirFd);
