@@ -146,4 +146,13 @@ IndexManager IndexManager::clone() const
   return cloned;
 }
 
+void IndexManager::setFromClone(const IndexManager& other)
+{
+  definitions_ = other.definitions_;
+  trees_.clear();
+  for (const auto& [name, tree] : other.trees_) {
+    trees_[name] = tree.clone();
+  }
+}
+
 } // namespace sqllite

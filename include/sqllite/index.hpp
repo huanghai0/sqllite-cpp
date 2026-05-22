@@ -42,6 +42,8 @@ public:
 
   [[nodiscard]] IndexManager clone() const;
 
+  void setFromClone(const IndexManager& other);
+
 private:
   std::map<std::string, IndexDefinition> definitions_;
   std::map<std::string, BPlusTree> trees_;

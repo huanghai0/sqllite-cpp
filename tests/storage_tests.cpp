@@ -306,6 +306,86 @@ void updateRowsPersistsAfterReopen()
   std::filesystem::remove(path);
 }
 
+void beginTransactionSetsInTransaction()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::TableDefinition table{
+    "users",
+    { {
+      { "id", sqllite::DataType::Integer },
+    } }
+  };
+  assert(database.value().createTable(std::move(table)).isOk());
+
+  auto status = database.value().beginTransaction();
+  assert(status.isOk());
+
+  std::filesystem::remove(path);
+}
+
+void nestedBeginFails()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::TableDefinition table{
+    "users",
+    { {
+      { "id", sqllite::DataType::Integer },
+    } }
+  };
+  assert(database.value().createTable(std::move(table)).isOk());
+  assert(database.value().beginTransaction().isOk());
+
+  auto status = database.value().beginTransaction();
+  assert(!status.isOk());
+
+  std::filesystem::remove(path);
+}
+
+void noSaveDuringTransaction()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  {
+    auto database = sqllite::Database::open(path);
+    assert(database.isOk());
+
+    sqllite::TableDefinition table{
+      "users",
+      { {
+        { "id", sqllite::DataType::Integer },
+        { "name", sqllite::DataType::Text },
+      } }
+    };
+    assert(database.value().createTable(std::move(table)).isOk());
+    assert(database.value().insert("users", { { std::int64_t{1}, std::string("alice") } }).isOk());
+
+    assert(database.value().beginTransaction().isOk());
+    assert(database.value().insert("users", { { std::int64_t{2}, std::string("bob") } }).isOk());
+  }
+
+  {
+    auto database = sqllite::Database::open(path);
+    assert(database.isOk());
+
+    auto rows = database.value().selectAll("users");
+    assert(rows.isOk());
+    assert(rows.value().size() == 1);
+  }
+
+  std::filesystem::remove(path);
+}
+
 } // namespace
 
 void runStorageTests()
@@ -319,4 +399,7 @@ void runStorageTests()
   updateRowsUnknownColumn();
   updateRowsWithUniqueIndexConflict();
   updateRowsPersistsAfterReopen();
+  beginTransactionSetsInTransaction();
+  nestedBeginFails();
+  noSaveDuringTransaction();
 }

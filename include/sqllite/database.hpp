@@ -8,10 +8,19 @@
 
 #include <filesystem>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace sqllite {
+
+struct TransactionState {
+  std::map<std::string, std::map<RowId, Row>> rows;
+  std::map<std::string, RowId> nextRowId;
+  Catalog catalog;
+  std::unique_ptr<IndexManager> indexManager;
+};
 
 class Database {
 public:
@@ -35,6 +44,10 @@ public:
 
   const IndexManager& indexManager() const { return indexManager_; }
 
+  [[nodiscard]] Status beginTransaction();
+  [[nodiscard]] Status commitTransaction();
+  [[nodiscard]] Status rollbackTransaction();
+
 private:
   explicit Database(std::filesystem::path path);
 
@@ -49,6 +62,8 @@ private:
   std::map<std::string, std::map<RowId, Row>> rows_;
   std::map<std::string, RowId> nextRowId_;
   IndexManager indexManager_;
+  bool inTransaction_ = false;
+  std::optional<TransactionState> transactionState_;
 };
 
 } // namespace sqllite

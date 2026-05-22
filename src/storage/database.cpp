@@ -5,6 +5,7 @@
 #include "storage/serializer.hpp"
 
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <utility>
 
@@ -50,6 +51,46 @@ Database::Database(std::filesystem::path path)
 {
 }
 
+Status Database::beginTransaction()
+{
+  if (inTransaction_) {
+    return Status::error("cannot start a transaction while one is already active");
+  }
+
+  TransactionState snapshot;
+  snapshot.rows = rows_;
+  snapshot.nextRowId = nextRowId_;
+  snapshot.catalog = catalog_;
+  snapshot.indexManager = std::make_unique<IndexManager>(indexManager_.clone());
+
+  inTransaction_ = true;
+  transactionState_ = std::move(snapshot);
+  return Status::ok();
+}
+
+Status Database::commitTransaction()
+{
+  inTransaction_ = false;
+  transactionState_ = std::nullopt;
+  return save();
+}
+
+Status Database::rollbackTransaction()
+{
+  if (!inTransaction_ || !transactionState_.has_value()) {
+    return Status::error("no active transaction to roll back");
+  }
+
+  rows_ = std::move(transactionState_->rows);
+  nextRowId_ = std::move(transactionState_->nextRowId);
+  catalog_ = std::move(transactionState_->catalog);
+  indexManager_.setFromClone(*transactionState_->indexManager);
+
+  inTransaction_ = false;
+  transactionState_ = std::nullopt;
+  return save();
+}
+
 Result<Database> Database::open(std::filesystem::path path)
 {
   Database database(std::move(path));
@@ -73,6 +114,9 @@ Status Database::createTable(TableDefinition table)
 
   rows_[tableName] = {};
   nextRowId_[tableName] = 1;
+  if (inTransaction_) {
+    return Status::ok();
+  }
   return save();
 }
 
@@ -141,6 +185,9 @@ Status Database::insert(std::string tableName, Row row)
     }
   }
 
+  if (inTransaction_) {
+    return Status::ok();
+  }
   return save();
 }
 
@@ -228,6 +275,9 @@ Status Database::createIndex(IndexDefinition definition, const TableDefinition& 
   auto tableRowsIter = rows_.find(tableName);
   if (tableRowsIter == rows_.end() || tableRowsIter->second.empty()) {
     SQLLITE_LOG_DEBUG("createIndex: table has no existing rows to index");
+    if (inTransaction_) {
+      return Status::ok();
+    }
     return save();
   }
 
@@ -241,6 +291,9 @@ Status Database::createIndex(IndexDefinition definition, const TableDefinition& 
   }
 
   SQLLITE_LOG_DEBUG("createIndex: rebuilt index from {} existing rows", tableRowsIter->second.size());
+  if (inTransaction_) {
+    return Status::ok();
+  }
   return save();
 }
 
@@ -355,7 +408,10 @@ Result<std::size_t> Database::deleteRows(const std::string& tableName, std::opti
     tableRowsIter->second.erase(rowId);
   }
 
-  auto saveStatus = save();
+  Status saveStatus = Status::ok();
+  if (!inTransaction_) {
+    saveStatus = save();
+  }
   if (!saveStatus.isOk()) {
     return Result<std::size_t>::failure(saveStatus.message());
   }
@@ -575,7 +631,10 @@ Result<std::size_t> Database::updateRows(const std::string& tableName, const std
     }
   }
 
-  auto saveStatus = save();
+  Status saveStatus = Status::ok();
+  if (!inTransaction_) {
+    saveStatus = save();
+  }
   if (!saveStatus.isOk()) {
     return Result<std::size_t>::failure(saveStatus.message());
   }
