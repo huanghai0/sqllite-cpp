@@ -61,6 +61,7 @@ if(SQLLITE_ENABLE_TESTS)
     tests/executor_tests.cpp
     tests/parser_tests.cpp
     tests/storage_tests.cpp
+    tests/concurrency_tests.cpp
     tests/test_main.cpp
   )
   target_link_libraries(sqllite_tests PRIVATE sqllite_core)

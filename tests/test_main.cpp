@@ -4,6 +4,7 @@ void runParserTests();
 void runStorageTests();
 void runDateTests();
 void runExecutorTests();
+void runConcurrencyTests();
 
 int main()
 {
@@ -13,5 +14,6 @@ int main()
   runStorageTests();
   runDateTests();
   runExecutorTests();
+  runConcurrencyTests();
   return 0;
 }
