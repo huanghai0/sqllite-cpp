@@ -48,12 +48,23 @@ struct DeleteStatement {
   std::optional<WhereCondition> where;
 };
 
+struct Assignment {
+  std::string columnName;
+  Value value;
+};
+
+struct UpdateStatement {
+  std::string tableName;
+  std::vector<Assignment> assignments;
+  std::optional<WhereCondition> where;
+};
+
 struct CreateIndexStatement {
   std::string indexName;
   std::string tableName;
   std::string columnName;
 };
 
-using Statement = std::variant<CreateTableStatement, InsertStatement, SelectStatement, DeleteStatement, CreateIndexStatement>;
+using Statement = std::variant<CreateTableStatement, InsertStatement, SelectStatement, DeleteStatement, CreateIndexStatement, UpdateStatement>;
 
 } // namespace sqllite

@@ -363,6 +363,226 @@ Result<std::size_t> Database::deleteRows(const std::string& tableName, std::opti
   return Result<std::size_t>::success(toDelete.size());
 }
 
+Result<std::size_t> Database::updateRows(const std::string& tableName, const std::vector<Assignment>& assignments, std::optional<WhereCondition> where)
+{
+  SQLLITE_LOG_DEBUG("Database::updateRows: table={}", tableName);
+  const auto* table = catalog_.findTable(tableName);
+  if (table == nullptr) {
+    return Result<std::size_t>::failure("table does not exist");
+  }
+
+  auto tableRowsIter = rows_.find(tableName);
+  if (tableRowsIter == rows_.end()) {
+    return Result<std::size_t>::success(0);
+  }
+
+  std::vector<std::size_t> assignmentColumnIndices;
+  for (const auto& assignment : assignments) {
+    bool found = false;
+    for (std::size_t i = 0; i < table->schema.columns.size(); ++i) {
+      if (table->schema.columns[i].name == assignment.columnName) {
+        assignmentColumnIndices.push_back(i);
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      return Result<std::size_t>::failure("unknown column: " + assignment.columnName);
+    }
+  }
+
+  std::vector<Value> normalizedAssignmentValues;
+  for (std::size_t i = 0; i < assignments.size(); ++i) {
+    const auto& columnType = table->schema.columns[assignmentColumnIndices[i]].type;
+    auto normalized = [&]() -> Result<Value> {
+      if (columnType == DataType::Integer) {
+        if (!std::holds_alternative<std::int64_t>(assignments[i].value)) {
+          return Result<Value>::failure("integer column requires integer value");
+        }
+        return Result<Value>::success(assignments[i].value);
+      }
+      if (columnType == DataType::Text) {
+        if (!std::holds_alternative<std::string>(assignments[i].value)) {
+          return Result<Value>::failure("text column requires text value");
+        }
+        return Result<Value>::success(assignments[i].value);
+      }
+      if (columnType == DataType::Date) {
+        if (std::holds_alternative<DateValue>(assignments[i].value)) {
+          return Result<Value>::success(assignments[i].value);
+        }
+        if (!std::holds_alternative<std::string>(assignments[i].value)) {
+          return Result<Value>::failure("date column requires date value");
+        }
+        auto parsed = parseDateLiteral(std::get<std::string>(assignments[i].value));
+        if (!parsed.isOk()) {
+          return Result<Value>::failure(parsed.error());
+        }
+        return Result<Value>::success(std::move(parsed.value()));
+      }
+      return Result<Value>::failure("unsupported column type for assignment");
+    }();
+    if (!normalized.isOk()) {
+      return Result<std::size_t>::failure(normalized.error());
+    }
+    normalizedAssignmentValues.push_back(std::move(normalized.value()));
+  }
+
+  auto indexes = indexManager_.indexesForTable(tableName);
+
+  std::vector<RowId> toUpdate;
+  if (!where.has_value()) {
+    for (const auto& [rowId, _] : tableRowsIter->second) {
+      toUpdate.push_back(rowId);
+    }
+  } else {
+    const auto whereColumnIter = std::find_if(
+      table->schema.columns.begin(),
+      table->schema.columns.end(),
+      [&](const ColumnDefinition& col) { return col.name == where->columnName; }
+    );
+    if (whereColumnIter == table->schema.columns.end()) {
+      return Result<std::size_t>::failure("unknown WHERE column: " + where->columnName);
+    }
+
+    const auto whereColumnIndex = static_cast<std::size_t>(whereColumnIter - table->schema.columns.begin());
+    const auto whereColumnType = whereColumnIter->type;
+
+    auto normalizedWhereValue = [&]() -> Result<Value> {
+      if (whereColumnType == DataType::Integer) {
+        if (!std::holds_alternative<std::int64_t>(where->value)) {
+          return Result<Value>::failure("integer WHERE column requires integer value");
+        }
+        return Result<Value>::success(where->value);
+      }
+      if (whereColumnType == DataType::Text) {
+        if (!std::holds_alternative<std::string>(where->value)) {
+          return Result<Value>::failure("text WHERE column requires text value");
+        }
+        return Result<Value>::success(where->value);
+      }
+      if (whereColumnType == DataType::Date) {
+        if (std::holds_alternative<DateValue>(where->value)) {
+          return Result<Value>::success(where->value);
+        }
+        if (!std::holds_alternative<std::string>(where->value)) {
+          return Result<Value>::failure("date WHERE column requires date value");
+        }
+        auto parsed = parseDateLiteral(std::get<std::string>(where->value));
+        if (!parsed.isOk()) {
+          return Result<Value>::failure(parsed.error());
+        }
+        return Result<Value>::success(std::move(parsed.value()));
+      }
+      return Result<Value>::failure("unsupported column type for WHERE");
+    }();
+
+    if (!normalizedWhereValue.isOk()) {
+      return Result<std::size_t>::failure(normalizedWhereValue.error());
+    }
+
+    const auto& conditionValue = normalizedWhereValue.value();
+
+    for (const auto& [rowId, row] : tableRowsIter->second) {
+      const auto comparison = compareValues(row.values[whereColumnIndex], conditionValue);
+      auto matches = false;
+      switch (where->op) {
+      case ComparisonOperator::Equal: matches = comparison == 0; break;
+      case ComparisonOperator::NotEqual: matches = comparison != 0; break;
+      case ComparisonOperator::Less: matches = comparison < 0; break;
+      case ComparisonOperator::LessEqual: matches = comparison <= 0; break;
+      case ComparisonOperator::Greater: matches = comparison > 0; break;
+      case ComparisonOperator::GreaterEqual: matches = comparison >= 0; break;
+      }
+      if (matches) {
+        toUpdate.push_back(rowId);
+      }
+    }
+  }
+
+  if (toUpdate.empty()) {
+    return Result<std::size_t>::success(0);
+  }
+
+  for (const auto& index : indexes) {
+    std::size_t indexedColIndex = 0;
+    bool indexCoversUpdatedColumn = false;
+    for (std::size_t i = 0; i < table->schema.columns.size(); ++i) {
+      if (table->schema.columns[i].name == index.columnName) {
+        indexedColIndex = i;
+        for (std::size_t j = 0; j < assignmentColumnIndices.size(); ++j) {
+          if (assignmentColumnIndices[j] == i) {
+            indexCoversUpdatedColumn = true;
+            break;
+          }
+        }
+        break;
+      }
+    }
+
+    if (!indexCoversUpdatedColumn) {
+      continue;
+    }
+
+    for (const auto rowId : toUpdate) {
+      auto newRow = tableRowsIter->second[rowId];
+      for (std::size_t j = 0; j < assignmentColumnIndices.size(); ++j) {
+        newRow.values[assignmentColumnIndices[j]] = normalizedAssignmentValues[j];
+      }
+
+      const auto& newValue = newRow.values[indexedColIndex];
+      if (indexManager_.contains(index.name, newValue)) {
+        auto lookupResult = indexManager_.lookup(index.name, newValue);
+        if (lookupResult.isOk() && lookupResult.value() != rowId) {
+          return Result<std::size_t>::failure("duplicate key value violates unique index constraint");
+        }
+      }
+    }
+  }
+
+  for (const auto rowId : toUpdate) {
+    auto& row = tableRowsIter->second[rowId];
+    for (const auto& index : indexes) {
+      std::size_t colIndex = 0;
+      for (std::size_t i = 0; i < table->schema.columns.size(); ++i) {
+        if (table->schema.columns[i].name == index.columnName) {
+          colIndex = i;
+          break;
+        }
+      }
+
+      const auto& oldValue = row.values[colIndex];
+      [[maybe_unused]] auto removeStatus = indexManager_.remove(index.name, oldValue);
+    }
+
+    for (std::size_t j = 0; j < assignmentColumnIndices.size(); ++j) {
+      row.values[assignmentColumnIndices[j]] = normalizedAssignmentValues[j];
+    }
+
+    for (const auto& index : indexes) {
+      std::size_t colIndex = 0;
+      for (std::size_t i = 0; i < table->schema.columns.size(); ++i) {
+        if (table->schema.columns[i].name == index.columnName) {
+          colIndex = i;
+          break;
+        }
+      }
+
+      auto insertStatus = indexManager_.insert(index.name, row.values[colIndex], rowId);
+      if (!insertStatus.isOk()) {
+        return Result<std::size_t>::failure("failed to update index: " + index.name);
+      }
+    }
+  }
+
+  auto saveStatus = save();
+  if (!saveStatus.isOk()) {
+    return Result<std::size_t>::failure(saveStatus.message());
+  }
+
+  return Result<std::size_t>::success(toUpdate.size());
+}
+
 Result<RowId> Database::assignRowId(const std::string& tableName)
 {
   auto iter = nextRowId_.find(tableName);

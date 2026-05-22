@@ -479,6 +479,72 @@ private:
   return Result<Statement>::success(std::move(statement));
 }
 
+[[nodiscard]] Result<Statement> parseUpdate(TokenCursor& cursor)
+{
+  auto tableName = cursor.consumeIdentifier("expected table name after UPDATE");
+  if (!tableName.isOk()) {
+    return Result<Statement>::failure(tableName.error());
+  }
+
+  if (!cursor.matchKeyword("SET")) {
+    return Result<Statement>::failure("expected SET after table name");
+  }
+
+  std::vector<Assignment> assignments;
+  while (true) {
+    auto columnName = cursor.consumeIdentifier("expected column name in SET");
+    if (!columnName.isOk()) {
+      return Result<Statement>::failure(columnName.error());
+    }
+
+    if (!cursor.match(TokenType::Equal)) {
+      return Result<Statement>::failure("expected '=' after column name");
+    }
+
+    auto value = cursor.consumeLiteral();
+    if (!value.isOk()) {
+      return Result<Statement>::failure(value.error());
+    }
+
+    assignments.push_back({ columnName.value(), std::move(value.value()) });
+
+    if (cursor.match(TokenType::Comma)) {
+      continue;
+    }
+    break;
+  }
+
+  std::optional<WhereCondition> where;
+  if (cursor.matchKeyword("WHERE")) {
+    auto columnName = cursor.consumeIdentifier("expected WHERE column name");
+    if (!columnName.isOk()) {
+      return Result<Statement>::failure(columnName.error());
+    }
+
+    auto op = cursor.consumeComparisonOperator();
+    if (!op.isOk()) {
+      return Result<Statement>::failure(op.error());
+    }
+
+    auto value = cursor.consumeLiteral();
+    if (!value.isOk()) {
+      return Result<Statement>::failure(value.error());
+    }
+
+    where = WhereCondition {
+      columnName.value(),
+      op.value(),
+      std::move(value.value())
+    };
+  }
+
+  return Result<Statement>::success(UpdateStatement {
+    tableName.value(),
+    std::move(assignments),
+    std::move(where)
+  });
+}
+
 [[nodiscard]] Result<Statement> parseCreateIndex(TokenCursor& cursor)
 {
   if (!cursor.matchKeyword("INDEX")) {
@@ -582,6 +648,20 @@ private:
 
   if (cursor.matchKeyword("DELETE")) {
     auto statement = parseDelete(cursor);
+    if (!statement.isOk()) {
+      return statement;
+    }
+
+    [[maybe_unused]] const auto consumedSemicolon = cursor.match(TokenType::Semicolon);
+    if (!cursor.isAtEnd()) {
+      return Result<Statement>::failure("unexpected tokens after statement");
+    }
+
+    return statement;
+  }
+
+  if (cursor.matchKeyword("UPDATE")) {
+    auto statement = parseUpdate(cursor);
     if (!statement.isOk()) {
       return statement;
     }

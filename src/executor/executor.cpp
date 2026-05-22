@@ -119,6 +119,8 @@ ExecutionResult Executor::execute(const Statement& statement)
         return executeSelect(typedStatement);
       } else if constexpr (std::is_same_v<StatementType, DeleteStatement>) {
         return executeDelete(typedStatement);
+      } else if constexpr (std::is_same_v<StatementType, UpdateStatement>) {
+        return executeUpdate(typedStatement);
       } else if constexpr (std::is_same_v<StatementType, CreateIndexStatement>) {
         return executeCreateIndex(typedStatement);
       }
@@ -283,6 +285,24 @@ ExecutionResult Executor::executeDelete(const DeleteStatement& statement)
 
   SQLLITE_LOG_INFO("deleted {} row(s) from {}", result.value(), statement.tableName);
   return ok(std::to_string(result.value()) + " row(s) deleted");
+}
+
+ExecutionResult Executor::executeUpdate(const UpdateStatement& statement)
+{
+  SQLLITE_LOG_DEBUG("executing Update: table={}", statement.tableName);
+  auto tableResult = database_.tableDefinition(statement.tableName);
+  if (!tableResult.isOk()) {
+    return fail(tableResult.error());
+  }
+
+  auto result = database_.updateRows(statement.tableName, statement.assignments, statement.where);
+  if (!result.isOk()) {
+    SQLLITE_LOG_WARN("Update failed: {}", result.error());
+    return fail(result.error());
+  }
+
+  SQLLITE_LOG_INFO("updated {} row(s) in {}", result.value(), statement.tableName);
+  return ok(std::to_string(result.value()) + " row(s) updated");
 }
 
 } // namespace sqllite

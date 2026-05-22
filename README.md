@@ -1,6 +1,6 @@
 # sqllite
 
-`sqllite` 是一个用于学习数据库内核的 C++20 SQLite clone。当前阶段为 CLI MVP，支持 `CREATE TABLE`、`CREATE UNIQUE INDEX`、`INSERT`、`SELECT`、`DELETE`（含单条件 `WHERE` 过滤）、基于 B+Tree 的唯一索引查找、单文件持久化，以及 `INT`/`TEXT`/`DATE` 数据类型。
+`sqllite` 是一个用于学习数据库内核的 C++20 SQLite clone。当前阶段支持 `CREATE TABLE`、`CREATE UNIQUE INDEX`、`INSERT`、`SELECT`、`DELETE`、`UPDATE`（均含单条件 `WHERE` 过滤）、基于 B+Tree 的唯一索引查找、单文件持久化，以及 `INT`/`TEXT`/`DATE` 数据类型。
 
 ## 构建
 
@@ -21,6 +21,7 @@ ctest --test-dir build
 ```sql
 CREATE TABLE users (id INT, name TEXT);
 INSERT INTO users VALUES (1, 'alice');
+UPDATE users SET name = 'alice_updated' WHERE id = 1;
 SELECT * FROM users;
 .tables
 .exit

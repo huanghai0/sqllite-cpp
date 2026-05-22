@@ -27,6 +27,7 @@ private:
   [[nodiscard]] ExecutionResult executeInsert(const InsertStatement& statement);
   [[nodiscard]] ExecutionResult executeSelect(const SelectStatement& statement);
   [[nodiscard]] ExecutionResult executeDelete(const DeleteStatement& statement);
+  [[nodiscard]] ExecutionResult executeUpdate(const UpdateStatement& statement);
 
   Database& database_;
 };

@@ -130,6 +130,182 @@ void rejectsInvalidDateValues()
   std::filesystem::remove(path);
 }
 
+void updateRowsBasic()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::TableDefinition table {
+    "users",
+    { {
+      { "id", sqllite::DataType::Integer },
+      { "name", sqllite::DataType::Text },
+    } }
+  };
+
+  assert(database.value().createTable(std::move(table)).isOk());
+  assert(database.value().insert("users", { { std::int64_t { 1 }, std::string("alice") } }).isOk());
+  assert(database.value().insert("users", { { std::int64_t { 2 }, std::string("bob") } }).isOk());
+
+  auto result = database.value().updateRows(
+    "users",
+    { { "name", std::string("alice_updated") } },
+    sqllite::WhereCondition { "id", sqllite::ComparisonOperator::Equal, std::int64_t { 1 } }
+  );
+  assert(result.isOk());
+  assert(result.value() == 1);
+
+  auto rows = database.value().selectAll("users");
+  assert(rows.isOk());
+  assert(rows.value().size() == 2);
+  assert(std::get<std::string>(rows.value()[0].values[1]) == "alice_updated");
+  assert(std::get<std::string>(rows.value()[1].values[1]) == "bob");
+
+  std::filesystem::remove(path);
+}
+
+void updateRowsNoMatch()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::TableDefinition table {
+    "users",
+    { {
+      { "id", sqllite::DataType::Integer },
+      { "name", sqllite::DataType::Text },
+    } }
+  };
+
+  assert(database.value().createTable(std::move(table)).isOk());
+  assert(database.value().insert("users", { { std::int64_t { 1 }, std::string("alice") } }).isOk());
+
+  auto result = database.value().updateRows(
+    "users",
+    { { "name", std::string("bob") } },
+    sqllite::WhereCondition { "id", sqllite::ComparisonOperator::Equal, std::int64_t { 999 } }
+  );
+  assert(result.isOk());
+  assert(result.value() == 0);
+
+  std::filesystem::remove(path);
+}
+
+void updateRowsUnknownColumn()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::TableDefinition table {
+    "users",
+    { {
+      { "id", sqllite::DataType::Integer },
+    } }
+  };
+
+  assert(database.value().createTable(std::move(table)).isOk());
+
+  auto result = database.value().updateRows(
+    "users",
+    { { "missing", std::int64_t { 1 } } },
+    std::nullopt
+  );
+  assert(!result.isOk());
+
+  std::filesystem::remove(path);
+}
+
+void updateRowsWithUniqueIndexConflict()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::TableDefinition table {
+    "users",
+    { {
+      { "id", sqllite::DataType::Integer },
+      { "email", sqllite::DataType::Text },
+    } }
+  };
+
+  assert(database.value().createTable(table).isOk());
+  assert(database.value().createIndex(
+    sqllite::IndexDefinition { "idx_users_id", "users", "id" },
+    table
+  ).isOk());
+
+  assert(database.value().insert("users", { { std::int64_t { 1 }, std::string("alice@example.com") } }).isOk());
+  assert(database.value().insert("users", { { std::int64_t { 2 }, std::string("bob@example.com") } }).isOk());
+
+  auto result = database.value().updateRows(
+    "users",
+    { { "id", std::int64_t { 1 } } },
+    sqllite::WhereCondition { "id", sqllite::ComparisonOperator::Equal, std::int64_t { 2 } }
+  );
+  assert(!result.isOk());
+
+  auto rows = database.value().selectAll("users");
+  assert(rows.isOk());
+  assert(rows.value().size() == 2);
+  assert(std::get<std::int64_t>(rows.value()[1].values[0]) == 2);
+
+  std::filesystem::remove(path);
+}
+
+void updateRowsPersistsAfterReopen()
+{
+  const auto path = makeTestDatabasePath();
+  std::filesystem::remove(path);
+
+  {
+    auto database = sqllite::Database::open(path);
+    assert(database.isOk());
+
+    sqllite::TableDefinition table {
+      "users",
+      { {
+        { "id", sqllite::DataType::Integer },
+        { "name", sqllite::DataType::Text },
+      } }
+    };
+
+    assert(database.value().createTable(std::move(table)).isOk());
+    assert(database.value().insert("users", { { std::int64_t { 1 }, std::string("alice") } }).isOk());
+
+    auto result = database.value().updateRows(
+      "users",
+      { { "name", std::string("bob") } },
+      std::nullopt
+    );
+    assert(result.isOk());
+    assert(result.value() == 1);
+  }
+
+  {
+    auto database = sqllite::Database::open(path);
+    assert(database.isOk());
+
+    auto rows = database.value().selectAll("users");
+    assert(rows.isOk());
+    assert(rows.value().size() == 1);
+    assert(std::get<std::string>(rows.value()[0].values[1]) == "bob");
+  }
+
+  std::filesystem::remove(path);
+}
+
 } // namespace
 
 void runStorageTests()
@@ -138,4 +314,9 @@ void runStorageTests()
   rejectsMismatchedRows();
   persistsDateValues();
   rejectsInvalidDateValues();
+  updateRowsBasic();
+  updateRowsNoMatch();
+  updateRowsUnknownColumn();
+  updateRowsWithUniqueIndexConflict();
+  updateRowsPersistsAfterReopen();
 }

@@ -13,6 +13,8 @@ SELECT * FROM table_name WHERE column_name >= 1;
 SELECT * FROM table_name WHERE column_name = 1; -- 命中索引（当存在唯一索引时）
 DELETE FROM table_name;
 DELETE FROM table_name WHERE column_name = 1;
+UPDATE table_name SET column_name = 1;
+UPDATE table_name SET column_name = 1, other_column = 'new' WHERE column_name = 2;
 ```
 
 ``` test sql
@@ -35,6 +37,8 @@ SELECT * FROM users WHERE name != 'bob';
 
 DELETE FROM users WHERE id = 4;
 
+UPDATE users SET name = 'alice_updated' WHERE id = 1;
+
 SELECT * FROM users;
 SELECT * FROM users WHERE id = 4;
 ```
@@ -48,7 +52,7 @@ SELECT * FROM users WHERE id = 4;
 ## 限制
 
 - `WHERE` 仅支持单个条件，比较符支持 `=`、`!=`、`<`、`<=`、`>`、`>=`。当 `WHERE` 使用 `=` 比较且该列上存在唯一索引时，`SELECT` 查询会走索引；否则回退到全表扫描。
-- 暂不支持 `AND`、`OR`、投影列、表达式、普通非唯一索引、多列联合索引、`DROP INDEX`、事务和并发。
-- `DELETE` 的 `WHERE` 同样遵循上述限制，且不支持 `UPDATE` 语句。
+- 暂不支持 `AND`、`OR`、投影列、表达式、普通非唯一索引、多列联合索引、`DROP INDEX`、`UPDATE` 中的表达式赋值（如 `count = count - 1`）、事务和并发。
+- `DELETE` 和 `UPDATE` 的 `WHERE` 同样遵循上述限制。
 - 表名和列名仅支持字母、数字和下划线，且不能以数字开头。
 - `INSERT` 必须一次提供所有列的值，且值类型需要与列类型一致。

@@ -126,6 +126,60 @@ void parsesDeleteWhereEqual()
   assert(std::get<std::string>(statement.where->value) == "test");
 }
 
+void parsesUpdateWithWhere()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("UPDATE books SET available_count = 5 WHERE isbn = '9780000000001';");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::UpdateStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::UpdateStatement>(result.value());
+  assert(statement.tableName == "books");
+  assert(statement.assignments.size() == 1);
+  assert(statement.assignments[0].columnName == "available_count");
+  assert(std::get<std::int64_t>(statement.assignments[0].value) == 5);
+  assert(statement.where.has_value());
+  assert(statement.where->columnName == "isbn");
+  assert(statement.where->op == sqllite::ComparisonOperator::Equal);
+  assert(std::get<std::string>(statement.where->value) == "9780000000001");
+}
+
+void parsesUpdateMultipleAssignments()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("UPDATE users SET name = 'bob', status = 'active' WHERE id = 1;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::UpdateStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::UpdateStatement>(result.value());
+  assert(statement.tableName == "users");
+  assert(statement.assignments.size() == 2);
+  assert(statement.assignments[0].columnName == "name");
+  assert(std::get<std::string>(statement.assignments[0].value) == "bob");
+  assert(statement.assignments[1].columnName == "status");
+  assert(std::get<std::string>(statement.assignments[1].value) == "active");
+  assert(statement.where.has_value());
+  assert(statement.where->columnName == "id");
+  assert(statement.where->op == sqllite::ComparisonOperator::Equal);
+  assert(std::get<std::int64_t>(statement.where->value) == 1);
+}
+
+void parsesUpdateWithoutWhere()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("UPDATE users SET name = 'anonymous';");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::UpdateStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::UpdateStatement>(result.value());
+  assert(statement.tableName == "users");
+  assert(statement.assignments.size() == 1);
+  assert(!statement.where.has_value());
+}
+
 } // namespace
 
 void runParserTests()
@@ -138,4 +192,7 @@ void runParserTests()
   parsesDelete();
   parsesDeleteWhere();
   parsesDeleteWhereEqual();
+  parsesUpdateWithWhere();
+  parsesUpdateMultipleAssignments();
+  parsesUpdateWithoutWhere();
 }

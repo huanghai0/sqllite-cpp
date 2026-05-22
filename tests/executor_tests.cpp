@@ -345,6 +345,188 @@ void deleteWithUnknownColumnFails()
   std::filesystem::remove(path);
 }
 
+void updatesSingleRowWithWhere()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+
+  auto statement = parser.parseStatement("UPDATE users SET name = 'alice_updated' WHERE id = 1;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.message == "1 row(s) updated");
+
+  auto selectStmt = parser.parseStatement("SELECT * FROM users WHERE id = 1;");
+  assert(selectStmt.isOk());
+  const auto selectResult = executor.execute(selectStmt.value());
+  assert(selectResult.success);
+  assert(selectResult.rows.size() == 1);
+  assert(std::get<std::string>(selectResult.rows[0].values[1]) == "alice_updated");
+
+  std::filesystem::remove(path);
+}
+
+void updatesMultipleRowsWithoutWhere()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+
+  auto statement = parser.parseStatement("UPDATE users SET name = 'anonymous';");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.message == "2 row(s) updated");
+
+  auto selectStmt = parser.parseStatement("SELECT * FROM users;");
+  assert(selectStmt.isOk());
+  const auto selectResult = executor.execute(selectStmt.value());
+  assert(selectResult.success);
+  assert(selectResult.rows.size() == 2);
+  assert(std::get<std::string>(selectResult.rows[0].values[1]) == "anonymous");
+  assert(std::get<std::string>(selectResult.rows[1].values[1]) == "anonymous");
+
+  std::filesystem::remove(path);
+}
+
+void updateZeroRowsWhenWhereDoesNotMatch()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+
+  auto statement = parser.parseStatement("UPDATE users SET name = 'bob' WHERE id = 999;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.message == "0 row(s) updated");
+
+  std::filesystem::remove(path);
+}
+
+void updateNonExistentTableFails()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+
+  auto statement = parser.parseStatement("UPDATE no_such_table SET name = 'x';");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(!result.success);
+
+  std::filesystem::remove(path);
+}
+
+void updateWithUnknownColumnFails()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+
+  auto statement = parser.parseStatement("UPDATE users SET missing = 1 WHERE id = 1;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(!result.success);
+
+  std::filesystem::remove(path);
+}
+
+void updateTypeMismatchFails()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+
+  auto statement = parser.parseStatement("UPDATE users SET id = 'not a number' WHERE name = 'alice';");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(!result.success);
+
+  std::filesystem::remove(path);
+}
+
+void updatePreservesDataAfterReopen()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  {
+    auto database = sqllite::Database::open(path);
+    assert(database.isOk());
+
+    sqllite::Parser parser;
+    sqllite::Executor executor(database.value());
+    executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+    executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+
+    auto statement = parser.parseStatement("UPDATE users SET name = 'bob' WHERE id = 1;");
+    assert(statement.isOk());
+    const auto result = executor.execute(statement.value());
+    assert(result.success);
+  }
+
+  {
+    auto database = sqllite::Database::open(path);
+    assert(database.isOk());
+
+    auto rows = database.value().selectAll("users");
+    assert(rows.isOk());
+    assert(rows.value().size() == 1);
+    assert(std::get<std::string>(rows.value()[0].values[1]) == "bob");
+  }
+
+  std::filesystem::remove(path);
+}
+
 } // namespace
 
 void runExecutorTests()
@@ -362,4 +544,11 @@ void runExecutorTests()
   deletesRowsByTextCondition();
   deleteNonExistentTableFails();
   deleteWithUnknownColumnFails();
+  updatesSingleRowWithWhere();
+  updatesMultipleRowsWithoutWhere();
+  updateZeroRowsWhenWhereDoesNotMatch();
+  updateNonExistentTableFails();
+  updateWithUnknownColumnFails();
+  updateTypeMismatchFails();
+  updatePreservesDataAfterReopen();
 }

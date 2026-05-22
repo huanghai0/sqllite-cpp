@@ -31,6 +31,8 @@ public:
 
   [[nodiscard]] Result<std::size_t> deleteRows(const std::string& tableName, std::optional<WhereCondition> where);
 
+  [[nodiscard]] Result<std::size_t> updateRows(const std::string& tableName, const std::vector<Assignment>& assignments, std::optional<WhereCondition> where);
+
   const IndexManager& indexManager() const { return indexManager_; }
 
 private:
