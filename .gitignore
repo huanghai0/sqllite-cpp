@@ -3,5 +3,7 @@
 *.sqlite
 *.sqllite
 /logs/
+.cache/
+compile_commands.json
 
 .claude

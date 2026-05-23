@@ -1,0 +1,9 @@
+CompileFlags:
+  Add:
+    - -Wno-unknown-warning-option
+  Remove:
+    - -W*
+
+Diagnostics:
+  UnusedIncludes: Strict
+  MissingIncludes: Strict
