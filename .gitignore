@@ -5,5 +5,5 @@
 /logs/
 .cache/
 compile_commands.json
-
+.vscode/launch.json
 .claude
