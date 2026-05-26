@@ -153,7 +153,7 @@ void updateRowsBasic()
   auto result = database.value().updateRows(
     "users",
     { { "name", std::string("alice_updated") } },
-    sqllite::WhereCondition { "id", sqllite::ComparisonOperator::Equal, std::int64_t { 1 } }
+    { { "id", sqllite::ComparisonOperator::Equal, std::int64_t { 1 } } }
   );
   assert(result.isOk());
   assert(result.value() == 1);
@@ -189,7 +189,7 @@ void updateRowsNoMatch()
   auto result = database.value().updateRows(
     "users",
     { { "name", std::string("bob") } },
-    sqllite::WhereCondition { "id", sqllite::ComparisonOperator::Equal, std::int64_t { 999 } }
+    { { "id", sqllite::ComparisonOperator::Equal, std::int64_t { 999 } } }
   );
   assert(result.isOk());
   assert(result.value() == 0);
@@ -217,7 +217,7 @@ void updateRowsUnknownColumn()
   auto result = database.value().updateRows(
     "users",
     { { "missing", std::int64_t { 1 } } },
-    std::nullopt
+    {}
   );
   assert(!result.isOk());
 
@@ -252,7 +252,7 @@ void updateRowsWithUniqueIndexConflict()
   auto result = database.value().updateRows(
     "users",
     { { "id", std::int64_t { 1 } } },
-    sqllite::WhereCondition { "id", sqllite::ComparisonOperator::Equal, std::int64_t { 2 } }
+    { { "id", sqllite::ComparisonOperator::Equal, std::int64_t { 2 } } }
   );
   assert(!result.isOk());
 
@@ -287,7 +287,7 @@ void updateRowsPersistsAfterReopen()
     auto result = database.value().updateRows(
       "users",
       { { "name", std::string("bob") } },
-      std::nullopt
+      {}
     );
     assert(result.isOk());
     assert(result.value() == 1);
@@ -539,7 +539,7 @@ void rollbackAfterDeleteRestoresDeletedRows()
   assert(database.value().beginTransaction().isOk());
   auto deleteResult = database.value().deleteRows(
     "users",
-    sqllite::WhereCondition{"id", sqllite::ComparisonOperator::Equal, std::int64_t{1}}
+    { { "id", sqllite::ComparisonOperator::Equal, std::int64_t{1} } }
   );
   assert(deleteResult.isOk());
   assert(deleteResult.value() == 1);

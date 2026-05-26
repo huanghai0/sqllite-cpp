@@ -29,7 +29,9 @@ enum class ComparisonOperator {
   // Strictly greater-than comparison.
   Greater,
   // Greater-than or equal comparison.
-  GreaterEqual
+  GreaterEqual,
+  // Pattern matching with % wildcard.
+  Like
 };
 
 struct WhereCondition {
@@ -40,12 +42,12 @@ struct WhereCondition {
 
 struct SelectStatement {
   std::string tableName;
-  std::optional<WhereCondition> where;
+  std::vector<WhereCondition> whereConditions;
 };
 
 struct DeleteStatement {
   std::string tableName;
-  std::optional<WhereCondition> where;
+  std::vector<WhereCondition> whereConditions;
 };
 
 struct Assignment {
@@ -56,7 +58,7 @@ struct Assignment {
 struct UpdateStatement {
   std::string tableName;
   std::vector<Assignment> assignments;
-  std::optional<WhereCondition> where;
+  std::vector<WhereCondition> whereConditions;
 };
 
 struct BeginTransactionStatement {};

@@ -11,6 +11,8 @@ INSERT INTO table_name VALUES (1, 'text value', '2026-05-19 15:43:00');
 SELECT * FROM table_name;
 SELECT * FROM table_name WHERE column_name >= 1;
 SELECT * FROM table_name WHERE column_name = 1; -- 命中索引（当存在唯一索引时）
+SELECT * FROM table_name WHERE column_name = 1 AND other_column = 'text'; -- AND 条件组合
+SELECT * FROM table_name WHERE title LIKE '数据库%'; -- LIKE 前缀匹配（% 通配符）
 DELETE FROM table_name;
 DELETE FROM table_name WHERE column_name = 1;
 UPDATE table_name SET column_name = 1;
@@ -73,8 +75,8 @@ auto result = conn.value().execute("SELECT * FROM books WHERE isbn = '9780000000
 
 ## 限制
 
-- `WHERE` 仅支持单个条件，比较符支持 `=`、`!=`、`<`、`<=`、`>`、`>=`。当 `WHERE` 使用 `=` 比较且该列上存在唯一索引时，`SELECT` 查询会走索引；否则回退到全表扫描。
-- 暂不支持 `AND`、`OR`、投影列、表达式、普通非唯一索引、多列联合索引、`DROP INDEX`、`UPDATE` 中的表达式赋值（如 `count = count - 1`）、`INSERT INTO table (col1, col2) VALUES (...)` 指定列插入。
+- `WHERE` 支持单个条件或 `AND` 连接的多个条件（如 `WHERE a = 1 AND b = 'text'`），比较符支持 `=`、`!=`、`<`、`<=`、`>`、`>=`、`LIKE`（`%` 通配符，支持前缀/后缀/包含匹配，如 `LIKE 'abc%'`、`LIKE '%xyz'`、`LIKE '%mid%'`）。当只有一个条件且使用 `=` 比较且该列上存在唯一索引时，`SELECT` 查询会走索引；多条件或 LIKE 时回退到全表扫描，内存中依次过滤。
+- 暂不支持 `OR`、投影列、表达式、普通非唯一索引、多列联合索引、`DROP INDEX`、`UPDATE` 中的表达式赋值（如 `count = count - 1`）、`INSERT INTO table (col1, col2) VALUES (...)` 指定列插入、`LIKE` 中的 `_` 通配符。
 - `DELETE` 和 `UPDATE` 的 `WHERE` 同样遵循上述限制。
 - 表名和列名仅支持字母、数字和下划线，且不能以数字开头。
 - `INSERT` 必须一次提供所有列的值，且值类型需要与列类型一致。

@@ -343,7 +343,7 @@ std::optional<IndexDefinition> Database::findIndexOnColumn(
   return indexManager_.findIndexOnColumn(tableName, columnName);
 }
 
-Result<std::size_t> Database::deleteRows(const std::string& tableName, std::optional<WhereCondition> where)
+Result<std::size_t> Database::deleteRows(const std::string& tableName, const std::vector<WhereCondition>& whereConditions)
 {
   std::lock_guard<std::mutex> lock(*writeMutex_);
   SQLLITE_LOG_DEBUG("Database::deleteRows: table={}", tableName);
@@ -357,20 +357,22 @@ Result<std::size_t> Database::deleteRows(const std::string& tableName, std::opti
     return Result<std::size_t>::success(0);
   }
 
-  std::vector<RowId> toDelete;
+  struct ConditionInfo {
+    std::size_t columnIndex;
+    DataType columnType;
+    Value value;
+    ComparisonOperator op;
+  };
 
-  if (!where.has_value()) {
-    for (const auto& [rowId, _] : tableRowsIter->second) {
-      toDelete.push_back(rowId);
-    }
-  } else {
+  std::vector<ConditionInfo> conditions;
+  for (const auto& cond : whereConditions) {
     const auto columnIndexResult = [&]() -> Result<std::size_t> {
       for (std::size_t i = 0; i < table->schema.columns.size(); ++i) {
-        if (table->schema.columns[i].name == where->columnName) {
+        if (table->schema.columns[i].name == cond.columnName) {
           return Result<std::size_t>::success(i);
         }
       }
-      return Result<std::size_t>::failure("unknown WHERE column");
+      return Result<std::size_t>::failure("unknown WHERE column: " + cond.columnName);
     }();
 
     if (!columnIndexResult.isOk()) {
@@ -382,25 +384,25 @@ Result<std::size_t> Database::deleteRows(const std::string& tableName, std::opti
 
     auto normalizedValue = [&]() -> Result<Value> {
       if (columnType == DataType::Integer) {
-        if (!std::holds_alternative<std::int64_t>(where->value)) {
+        if (!std::holds_alternative<std::int64_t>(cond.value)) {
           return Result<Value>::failure("integer WHERE column requires integer value");
         }
-        return Result<Value>::success(where->value);
+        return Result<Value>::success(cond.value);
       }
       if (columnType == DataType::Text) {
-        if (!std::holds_alternative<std::string>(where->value)) {
+        if (!std::holds_alternative<std::string>(cond.value)) {
           return Result<Value>::failure("text WHERE column requires text value");
         }
-        return Result<Value>::success(where->value);
+        return Result<Value>::success(cond.value);
       }
       if (columnType == DataType::Date) {
-        if (std::holds_alternative<DateValue>(where->value)) {
-          return Result<Value>::success(where->value);
+        if (std::holds_alternative<DateValue>(cond.value)) {
+          return Result<Value>::success(cond.value);
         }
-        if (!std::holds_alternative<std::string>(where->value)) {
+        if (!std::holds_alternative<std::string>(cond.value)) {
           return Result<Value>::failure("date WHERE column requires date value");
         }
-        auto parsed = parseDateLiteral(std::get<std::string>(where->value));
+        auto parsed = parseDateLiteral(std::get<std::string>(cond.value));
         if (!parsed.isOk()) {
           return Result<Value>::failure(parsed.error());
         }
@@ -413,12 +415,14 @@ Result<std::size_t> Database::deleteRows(const std::string& tableName, std::opti
       return Result<std::size_t>::failure(normalizedValue.error());
     }
 
-    const auto& conditionValue = normalizedValue.value();
+    conditions.push_back({ columnIndex, columnType, std::move(normalizedValue.value()), cond.op });
+  }
 
-    for (const auto& [rowId, row] : tableRowsIter->second) {
-      const auto comparison = compareValues(row.values[columnIndex], conditionValue);
-      auto matches = false;
-      switch (where->op) {
+  auto rowMatches = [&](const Row& row) -> bool {
+    for (const auto& cond : conditions) {
+      const auto comparison = compareValues(row.values[cond.columnIndex], cond.value);
+      bool matches = false;
+      switch (cond.op) {
       case ComparisonOperator::Equal: matches = comparison == 0; break;
       case ComparisonOperator::NotEqual: matches = comparison != 0; break;
       case ComparisonOperator::Less: matches = comparison < 0; break;
@@ -426,7 +430,22 @@ Result<std::size_t> Database::deleteRows(const std::string& tableName, std::opti
       case ComparisonOperator::Greater: matches = comparison > 0; break;
       case ComparisonOperator::GreaterEqual: matches = comparison >= 0; break;
       }
-      if (matches) {
+      if (!matches) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  std::vector<RowId> toDelete;
+
+  if (whereConditions.empty()) {
+    for (const auto& [rowId, _] : tableRowsIter->second) {
+      toDelete.push_back(rowId);
+    }
+  } else {
+    for (const auto& [rowId, row] : tableRowsIter->second) {
+      if (rowMatches(row)) {
         toDelete.push_back(rowId);
       }
     }
@@ -462,7 +481,7 @@ Result<std::size_t> Database::deleteRows(const std::string& tableName, std::opti
   return Result<std::size_t>::success(toDelete.size());
 }
 
-Result<std::size_t> Database::updateRows(const std::string& tableName, const std::vector<Assignment>& assignments, std::optional<WhereCondition> where)
+Result<std::size_t> Database::updateRows(const std::string& tableName, const std::vector<Assignment>& assignments, const std::vector<WhereCondition>& whereConditions)
 {
   std::lock_guard<std::mutex> lock(*writeMutex_);
   SQLLITE_LOG_DEBUG("Database::updateRows: table={}", tableName);
@@ -530,19 +549,22 @@ Result<std::size_t> Database::updateRows(const std::string& tableName, const std
 
   auto indexes = indexManager_.indexesForTable(tableName);
 
-  std::vector<RowId> toUpdate;
-  if (!where.has_value()) {
-    for (const auto& [rowId, _] : tableRowsIter->second) {
-      toUpdate.push_back(rowId);
-    }
-  } else {
+  struct ConditionInfo {
+    std::size_t columnIndex;
+    DataType columnType;
+    Value value;
+    ComparisonOperator op;
+  };
+
+  std::vector<ConditionInfo> conditions;
+  for (const auto& cond : whereConditions) {
     const auto whereColumnIter = std::find_if(
       table->schema.columns.begin(),
       table->schema.columns.end(),
-      [&](const ColumnDefinition& col) { return col.name == where->columnName; }
+      [&](const ColumnDefinition& col) { return col.name == cond.columnName; }
     );
     if (whereColumnIter == table->schema.columns.end()) {
-      return Result<std::size_t>::failure("unknown WHERE column: " + where->columnName);
+      return Result<std::size_t>::failure("unknown WHERE column: " + cond.columnName);
     }
 
     const auto whereColumnIndex = static_cast<std::size_t>(whereColumnIter - table->schema.columns.begin());
@@ -550,25 +572,25 @@ Result<std::size_t> Database::updateRows(const std::string& tableName, const std
 
     auto normalizedWhereValue = [&]() -> Result<Value> {
       if (whereColumnType == DataType::Integer) {
-        if (!std::holds_alternative<std::int64_t>(where->value)) {
+        if (!std::holds_alternative<std::int64_t>(cond.value)) {
           return Result<Value>::failure("integer WHERE column requires integer value");
         }
-        return Result<Value>::success(where->value);
+        return Result<Value>::success(cond.value);
       }
       if (whereColumnType == DataType::Text) {
-        if (!std::holds_alternative<std::string>(where->value)) {
+        if (!std::holds_alternative<std::string>(cond.value)) {
           return Result<Value>::failure("text WHERE column requires text value");
         }
-        return Result<Value>::success(where->value);
+        return Result<Value>::success(cond.value);
       }
       if (whereColumnType == DataType::Date) {
-        if (std::holds_alternative<DateValue>(where->value)) {
-          return Result<Value>::success(where->value);
+        if (std::holds_alternative<DateValue>(cond.value)) {
+          return Result<Value>::success(cond.value);
         }
-        if (!std::holds_alternative<std::string>(where->value)) {
+        if (!std::holds_alternative<std::string>(cond.value)) {
           return Result<Value>::failure("date WHERE column requires date value");
         }
-        auto parsed = parseDateLiteral(std::get<std::string>(where->value));
+        auto parsed = parseDateLiteral(std::get<std::string>(cond.value));
         if (!parsed.isOk()) {
           return Result<Value>::failure(parsed.error());
         }
@@ -581,12 +603,14 @@ Result<std::size_t> Database::updateRows(const std::string& tableName, const std
       return Result<std::size_t>::failure(normalizedWhereValue.error());
     }
 
-    const auto& conditionValue = normalizedWhereValue.value();
+    conditions.push_back({ whereColumnIndex, whereColumnType, std::move(normalizedWhereValue.value()), cond.op });
+  }
 
-    for (const auto& [rowId, row] : tableRowsIter->second) {
-      const auto comparison = compareValues(row.values[whereColumnIndex], conditionValue);
-      auto matches = false;
-      switch (where->op) {
+  auto rowMatches = [&](const Row& row) -> bool {
+    for (const auto& cond : conditions) {
+      const auto comparison = compareValues(row.values[cond.columnIndex], cond.value);
+      bool matches = false;
+      switch (cond.op) {
       case ComparisonOperator::Equal: matches = comparison == 0; break;
       case ComparisonOperator::NotEqual: matches = comparison != 0; break;
       case ComparisonOperator::Less: matches = comparison < 0; break;
@@ -594,7 +618,21 @@ Result<std::size_t> Database::updateRows(const std::string& tableName, const std
       case ComparisonOperator::Greater: matches = comparison > 0; break;
       case ComparisonOperator::GreaterEqual: matches = comparison >= 0; break;
       }
-      if (matches) {
+      if (!matches) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  std::vector<RowId> toUpdate;
+  if (whereConditions.empty()) {
+    for (const auto& [rowId, _] : tableRowsIter->second) {
+      toUpdate.push_back(rowId);
+    }
+  } else {
+    for (const auto& [rowId, row] : tableRowsIter->second) {
+      if (rowMatches(row)) {
         toUpdate.push_back(rowId);
       }
     }

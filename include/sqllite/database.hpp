@@ -40,9 +40,9 @@ public:
   [[nodiscard]] Result<TableDefinition> tableDefinition(const std::string& tableName) const;
   [[nodiscard]] std::vector<std::string> tableNames() const;
 
-  [[nodiscard]] Result<std::size_t> deleteRows(const std::string& tableName, std::optional<WhereCondition> where);
+  [[nodiscard]] Result<std::size_t> deleteRows(const std::string& tableName, const std::vector<WhereCondition>& whereConditions);
 
-  [[nodiscard]] Result<std::size_t> updateRows(const std::string& tableName, const std::vector<Assignment>& assignments, std::optional<WhereCondition> where);
+  [[nodiscard]] Result<std::size_t> updateRows(const std::string& tableName, const std::vector<Assignment>& assignments, const std::vector<WhereCondition>& whereConditions);
 
   const IndexManager& indexManager() const { return indexManager_; }
 

@@ -672,6 +672,106 @@ void executeNestedBeginFailsViaExecutor()
   std::filesystem::remove(path);
 }
 
+void selectWithLikePrefix()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE books (id INT, title TEXT);");
+  executeSql(parser, executor, "INSERT INTO books VALUES (1, 'Database Systems');");
+  executeSql(parser, executor, "INSERT INTO books VALUES (2, 'Database Design');");
+  executeSql(parser, executor, "INSERT INTO books VALUES (3, 'C++ Primer');");
+
+  auto statement = parser.parseStatement("SELECT * FROM books WHERE title LIKE 'Database%';");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.size() == 2);
+
+  std::filesystem::remove(path);
+}
+
+void selectWithLikeSuffix()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE books (id INT, title TEXT);");
+  executeSql(parser, executor, "INSERT INTO books VALUES (1, 'Database Systems');");
+  executeSql(parser, executor, "INSERT INTO books VALUES (2, 'C++ Programming');");
+  executeSql(parser, executor, "INSERT INTO books VALUES (3, 'C++ Primer');");
+
+  auto statement = parser.parseStatement("SELECT * FROM books WHERE title LIKE '%Primer';");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.size() == 1);
+  assert(std::get<std::string>(result.rows[0].values[1]) == "C++ Primer");
+
+  std::filesystem::remove(path);
+}
+
+void selectWithLikeContains()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE books (id INT, title TEXT);");
+  executeSql(parser, executor, "INSERT INTO books VALUES (1, 'Database Systems');");
+  executeSql(parser, executor, "INSERT INTO books VALUES (2, 'C++ Programming');");
+  executeSql(parser, executor, "INSERT INTO books VALUES (3, 'C++ Primer');");
+
+  auto statement = parser.parseStatement("SELECT * FROM books WHERE title LIKE '%Program%';");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.size() == 1);
+  assert(std::get<std::string>(result.rows[0].values[1]) == "C++ Programming");
+
+  std::filesystem::remove(path);
+}
+
+void selectWithLikeNoMatch()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE books (id INT, title TEXT);");
+  executeSql(parser, executor, "INSERT INTO books VALUES (1, 'abc');");
+
+  auto statement = parser.parseStatement("SELECT * FROM books WHERE title LIKE 'xyz%';");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.empty());
+
+  std::filesystem::remove(path);
+}
+
 } // namespace
 
 void runExecutorTests()
@@ -702,4 +802,8 @@ void runExecutorTests()
   executeTransactionRollbackViaExecutor();
   executeTransactionCommitViaExecutorPersists();
   executeNestedBeginFailsViaExecutor();
+  selectWithLikePrefix();
+  selectWithLikeSuffix();
+  selectWithLikeContains();
+  selectWithLikeNoMatch();
 }
