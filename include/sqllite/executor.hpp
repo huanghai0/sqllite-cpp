@@ -3,17 +3,22 @@
 #include "sqllite/database.hpp"
 #include "sqllite/statement.hpp"
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
 namespace sqllite {
 
-struct ExecutionResult {
+struct QueryResult {
   bool success { false };
   std::string message;
   std::vector<std::string> columns;
   std::vector<Row> rows;
+  std::size_t affected_rows { 0 };
 };
+
+/// Backward-compatible alias for existing code.
+using ExecutionResult = QueryResult;
 
 class Executor {
 public:

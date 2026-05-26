@@ -24,6 +24,7 @@ add_library(
   src/cli/repl.cpp
   src/executor/executor.cpp
   src/parser/parser.cpp
+  src/connection.cpp
   src/date.cpp
   src/storage/database.cpp
   src/storage/serializer.cpp
@@ -64,6 +65,7 @@ if(SQLLITE_ENABLE_TESTS)
     tests/parser_tests.cpp
     tests/storage_tests.cpp
     tests/concurrency_tests.cpp
+    tests/connection_tests.cpp
     tests/test_main.cpp
   )
   target_link_libraries(sqllite_tests PRIVATE sqllite_core)

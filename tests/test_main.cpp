@@ -5,6 +5,7 @@ void runStorageTests();
 void runDateTests();
 void runExecutorTests();
 void runConcurrencyTests();
+void runConnectionTests();
 
 int main()
 {
@@ -15,5 +16,6 @@ int main()
   runDateTests();
   runExecutorTests();
   runConcurrencyTests();
+  runConnectionTests();
   return 0;
 }

@@ -10,14 +10,14 @@
 namespace sqllite {
 namespace {
 
-[[nodiscard]] ExecutionResult ok(std::string message)
+[[nodiscard]] QueryResult ok(std::string message)
 {
-  return ExecutionResult { true, std::move(message), {}, {} };
+  return QueryResult { true, std::move(message), {}, {}, 0 };
 }
 
-[[nodiscard]] ExecutionResult fail(std::string message)
+[[nodiscard]] QueryResult fail(std::string message)
 {
-  return ExecutionResult { false, std::move(message), {}, {} };
+  return QueryResult { false, std::move(message), {}, {}, 0 };
 }
 
 [[nodiscard]] Result<std::size_t> findColumnIndex(const TableDefinition& table, const std::string& columnName)
@@ -105,7 +105,7 @@ Executor::Executor(Database& database)
 {
 }
 
-ExecutionResult Executor::execute(const Statement& statement)
+QueryResult Executor::execute(const Statement& statement)
 {
   return std::visit(
     [this](const auto& typedStatement) {
@@ -134,7 +134,7 @@ ExecutionResult Executor::execute(const Statement& statement)
     statement);
 }
 
-ExecutionResult Executor::executeCreateTable(const CreateTableStatement& statement)
+QueryResult Executor::executeCreateTable(const CreateTableStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing CreateTable: table={}", statement.table.name);
   auto table = statement.table;
@@ -148,7 +148,7 @@ ExecutionResult Executor::executeCreateTable(const CreateTableStatement& stateme
   return ok("table created");
 }
 
-ExecutionResult Executor::executeCreateIndex(const CreateIndexStatement& statement)
+QueryResult Executor::executeCreateIndex(const CreateIndexStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing CreateIndex: index={} table={} column={}",
     statement.indexName, statement.tableName, statement.columnName);
@@ -172,7 +172,7 @@ ExecutionResult Executor::executeCreateIndex(const CreateIndexStatement& stateme
   return ok("index created");
 }
 
-ExecutionResult Executor::executeInsert(const InsertStatement& statement)
+QueryResult Executor::executeInsert(const InsertStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing Insert: table={}", statement.tableName);
   auto row = statement.row;
@@ -182,10 +182,12 @@ ExecutionResult Executor::executeInsert(const InsertStatement& statement)
     return fail(status.message());
   }
 
-  return ok("1 row inserted");
+  QueryResult qr = ok("1 row inserted");
+  qr.affected_rows = 1;
+  return qr;
 }
 
-ExecutionResult Executor::executeSelect(const SelectStatement& statement)
+QueryResult Executor::executeSelect(const SelectStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing Select: table={}", statement.tableName);
   auto table = database_.tableDefinition(statement.tableName);
@@ -219,7 +221,7 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
       SQLLITE_LOG_DEBUG("using index lookup: index={}", indexDef->name);
       auto lookupResult = database_.indexManager().lookup(indexDef->name, conditionValue.value());
       if (!lookupResult.isOk()) {
-        ExecutionResult result;
+        QueryResult result;
         result.success = true;
         result.message = "0 row(s)";
         result.columns.reserve(table.value().schema.columns.size());
@@ -235,10 +237,11 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
       }
 
       SQLLITE_LOG_DEBUG("index lookup returned 1 row");
-      ExecutionResult result;
+      QueryResult result;
       result.success = true;
       result.rows.push_back(std::move(rowResult.value()));
       result.message = "1 row(s)";
+      result.affected_rows = 1;
       result.columns.reserve(table.value().schema.columns.size());
       for (const auto& column : table.value().schema.columns) {
         result.columns.push_back(column.name);
@@ -262,9 +265,10 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
     SQLLITE_LOG_DEBUG("full table scan: {} rows matched", selectedRows.size());
   }
 
-  ExecutionResult result;
+  QueryResult result;
   result.success = true;
   result.message = std::to_string(selectedRows.size()) + " row(s)";
+  result.affected_rows = selectedRows.size();
   result.rows = std::move(selectedRows);
   result.columns.reserve(table.value().schema.columns.size());
 
@@ -275,7 +279,7 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
   return result;
 }
 
-ExecutionResult Executor::executeDelete(const DeleteStatement& statement)
+QueryResult Executor::executeDelete(const DeleteStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing Delete: table={}", statement.tableName);
   auto tableResult = database_.tableDefinition(statement.tableName);
@@ -290,10 +294,12 @@ ExecutionResult Executor::executeDelete(const DeleteStatement& statement)
   }
 
   SQLLITE_LOG_INFO("deleted {} row(s) from {}", result.value(), statement.tableName);
-  return ok(std::to_string(result.value()) + " row(s) deleted");
+  QueryResult qr = ok(std::to_string(result.value()) + " row(s) deleted");
+  qr.affected_rows = result.value();
+  return qr;
 }
 
-ExecutionResult Executor::executeUpdate(const UpdateStatement& statement)
+QueryResult Executor::executeUpdate(const UpdateStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing Update: table={}", statement.tableName);
   auto tableResult = database_.tableDefinition(statement.tableName);
@@ -308,10 +314,12 @@ ExecutionResult Executor::executeUpdate(const UpdateStatement& statement)
   }
 
   SQLLITE_LOG_INFO("updated {} row(s) in {}", result.value(), statement.tableName);
-  return ok(std::to_string(result.value()) + " row(s) updated");
+  QueryResult qr = ok(std::to_string(result.value()) + " row(s) updated");
+  qr.affected_rows = result.value();
+  return qr;
 }
 
-ExecutionResult Executor::executeBeginTransaction(const BeginTransactionStatement&)
+QueryResult Executor::executeBeginTransaction(const BeginTransactionStatement&)
 {
   SQLLITE_LOG_DEBUG("executing BeginTransaction");
   const auto status = database_.beginTransaction();
@@ -322,7 +330,7 @@ ExecutionResult Executor::executeBeginTransaction(const BeginTransactionStatemen
   return ok("transaction started");
 }
 
-ExecutionResult Executor::executeCommit(const CommitStatement&)
+QueryResult Executor::executeCommit(const CommitStatement&)
 {
   SQLLITE_LOG_DEBUG("executing Commit");
   const auto status = database_.commitTransaction();
@@ -333,7 +341,7 @@ ExecutionResult Executor::executeCommit(const CommitStatement&)
   return ok("transaction committed");
 }
 
-ExecutionResult Executor::executeRollback(const RollbackStatement&)
+QueryResult Executor::executeRollback(const RollbackStatement&)
 {
   SQLLITE_LOG_DEBUG("executing Rollback");
   const auto status = database_.rollbackTransaction();
