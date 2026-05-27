@@ -239,6 +239,111 @@ void parsesRollback()
   assert(std::holds_alternative<sqllite::RollbackStatement>(result.value()));
 }
 
+void parsesSelectOrderByAsc()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books ORDER BY title ASC;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.tableName == "books");
+  assert(statement.orderByColumn == "title");
+  assert(statement.orderByDirection == sqllite::SortOrder::Ascending);
+}
+
+void parsesSelectOrderByDesc()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books ORDER BY created_at DESC;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.tableName == "books");
+  assert(statement.orderByColumn == "created_at");
+  assert(statement.orderByDirection == sqllite::SortOrder::Descending);
+}
+
+void parsesSelectOrderByDefaultAsc()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books ORDER BY title;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.orderByColumn == "title");
+  assert(statement.orderByDirection == sqllite::SortOrder::Ascending);
+}
+
+void parsesSelectLimit()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books LIMIT 10;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.limit.has_value());
+  assert(statement.limit.value() == 10);
+  assert(!statement.offset.has_value());
+}
+
+void parsesSelectLimitOffset()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books LIMIT 20 OFFSET 40;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.limit.has_value());
+  assert(statement.limit.value() == 20);
+  assert(statement.offset.has_value());
+  assert(statement.offset.value() == 40);
+}
+
+void parsesSelectOrderByLimitOffset()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books WHERE category = 'db' ORDER BY title DESC LIMIT 20 OFFSET 0;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.tableName == "books");
+  assert(statement.whereConditions.size() == 1);
+  assert(statement.whereConditions[0].columnName == "category");
+  assert(statement.orderByColumn == "title");
+  assert(statement.orderByDirection == sqllite::SortOrder::Descending);
+  assert(statement.limit.has_value());
+  assert(statement.limit.value() == 20);
+  assert(statement.offset.has_value());
+  assert(statement.offset.value() == 0);
+}
+
+void parsesSelectOffsetOnly()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books OFFSET 10;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(!statement.limit.has_value());
+  assert(statement.offset.has_value());
+  assert(statement.offset.value() == 10);
+}
+
+
 } // namespace
 
 void runParserTests()
@@ -259,4 +364,11 @@ void runParserTests()
   parsesBeginTransaction();
   parsesCommit();
   parsesRollback();
+  parsesSelectOrderByAsc();
+  parsesSelectOrderByDesc();
+  parsesSelectOrderByDefaultAsc();
+  parsesSelectLimit();
+  parsesSelectLimitOffset();
+  parsesSelectOrderByLimitOffset();
+  parsesSelectOffsetOnly();
 }

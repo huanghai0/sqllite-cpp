@@ -772,6 +772,242 @@ void selectWithLikeNoMatch()
   std::filesystem::remove(path);
 }
 
+void selectOrderByIntegerAsc()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (3, 'charlie');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+
+  auto statement = parser.parseStatement("SELECT * FROM users ORDER BY id ASC;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.size() == 3);
+  assert(std::get<std::int64_t>(result.rows[0].values[0]) == 1);
+  assert(std::get<std::int64_t>(result.rows[1].values[0]) == 2);
+  assert(std::get<std::int64_t>(result.rows[2].values[0]) == 3);
+
+  std::filesystem::remove(path);
+}
+
+void selectOrderByTextDesc()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (3, 'charlie');");
+
+  auto statement = parser.parseStatement("SELECT * FROM users ORDER BY name DESC;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.size() == 3);
+  assert(std::get<std::string>(result.rows[0].values[1]) == "charlie");
+  assert(std::get<std::string>(result.rows[1].values[1]) == "bob");
+  assert(std::get<std::string>(result.rows[2].values[1]) == "alice");
+
+  std::filesystem::remove(path);
+}
+
+void selectLimitOnly()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (3, 'charlie');");
+
+  auto statement = parser.parseStatement("SELECT * FROM users LIMIT 2;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.size() == 2);
+
+  std::filesystem::remove(path);
+}
+
+void selectLimitOffset()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (3, 'charlie');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (4, 'dave');");
+
+  auto statement = parser.parseStatement("SELECT * FROM users LIMIT 2 OFFSET 1;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.size() == 2);
+  assert(std::get<std::string>(result.rows[0].values[1]) == "bob");
+  assert(std::get<std::string>(result.rows[1].values[1]) == "charlie");
+
+  std::filesystem::remove(path);
+}
+
+void selectOffsetBeyondRowCount()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+
+  auto statement = parser.parseStatement("SELECT * FROM users LIMIT 10 OFFSET 100;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.empty());
+
+  std::filesystem::remove(path);
+}
+
+void selectOrderByWithWhereAndLimit()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE books (id INT, title TEXT, category TEXT);");
+  executeSql(parser, executor, "INSERT INTO books VALUES (1, 'C++ Primer', 'programming');");
+  executeSql(parser, executor, "INSERT INTO books VALUES (2, 'Database Systems', 'database');");
+  executeSql(parser, executor, "INSERT INTO books VALUES (3, 'Database Design', 'database');");
+  executeSql(parser, executor, "INSERT INTO books VALUES (4, 'C++ Programming', 'programming');");
+
+  auto statement = parser.parseStatement("SELECT * FROM books WHERE category = 'database' ORDER BY title DESC LIMIT 10;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.size() == 2);
+  assert(std::get<std::string>(result.rows[0].values[1]) == "Database Systems");
+  assert(std::get<std::string>(result.rows[1].values[1]) == "Database Design");
+
+  std::filesystem::remove(path);
+}
+
+void selectOrderByUnknownColumnFails()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+
+  auto statement = parser.parseStatement("SELECT * FROM users ORDER BY missing_col;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(!result.success);
+
+  std::filesystem::remove(path);
+}
+
+void selectOffsetOnly()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE users (id INT, name TEXT);");
+  executeSql(parser, executor, "INSERT INTO users VALUES (1, 'alice');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (2, 'bob');");
+  executeSql(parser, executor, "INSERT INTO users VALUES (3, 'charlie');");
+
+  auto statement = parser.parseStatement("SELECT * FROM users OFFSET 2;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.size() == 1);
+  assert(std::get<std::string>(result.rows[0].values[1]) == "charlie");
+
+  std::filesystem::remove(path);
+}
+
+void selectOrderByDateDesc()
+{
+  const auto path = makeExecutorDatabasePath();
+  std::filesystem::remove(path);
+
+  auto database = sqllite::Database::open(path);
+  assert(database.isOk());
+
+  sqllite::Parser parser;
+  sqllite::Executor executor(database.value());
+  executeSql(parser, executor, "CREATE TABLE events (id INT, happened_at DATE);");
+  executeSql(parser, executor, "INSERT INTO events VALUES (1, '2026-05-19');");
+  executeSql(parser, executor, "INSERT INTO events VALUES (2, '2026-05-21');");
+  executeSql(parser, executor, "INSERT INTO events VALUES (3, '2026-05-20');");
+
+  auto statement = parser.parseStatement("SELECT * FROM events ORDER BY happened_at DESC;");
+  assert(statement.isOk());
+
+  const auto result = executor.execute(statement.value());
+  assert(result.success);
+  assert(result.rows.size() == 3);
+  assert(std::get<std::int64_t>(result.rows[0].values[0]) == 2);
+  assert(std::get<std::int64_t>(result.rows[1].values[0]) == 3);
+  assert(std::get<std::int64_t>(result.rows[2].values[0]) == 1);
+
+  std::filesystem::remove(path);
+}
+
+
 } // namespace
 
 void runExecutorTests()
@@ -806,4 +1042,13 @@ void runExecutorTests()
   selectWithLikeSuffix();
   selectWithLikeContains();
   selectWithLikeNoMatch();
+  selectOrderByIntegerAsc();
+  selectOrderByTextDesc();
+  selectLimitOnly();
+  selectLimitOffset();
+  selectOffsetBeyondRowCount();
+  selectOrderByWithWhereAndLimit();
+  selectOrderByUnknownColumnFails();
+  selectOffsetOnly();
+  selectOrderByDateDesc();
 }

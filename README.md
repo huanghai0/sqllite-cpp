@@ -1,6 +1,6 @@
 # sqllite
 
-`sqllite` 是一个用于学习数据库内核的 C++20 SQLite clone。当前阶段支持 `CREATE TABLE`、`CREATE UNIQUE INDEX`、`INSERT`、`SELECT`、`UPDATE`、`DELETE`（均含单条件 `WHERE`）、`BEGIN`/`COMMIT`/`ROLLBACK` 事务、基于 B+Tree 的唯一索引查找、单文件持久化、`INT`/`TEXT`/`DATE` 数据类型、并发写入保护（进程内 `std::mutex` + 跨进程 `fcntl` 文件锁），以及面向应用的嵌入式 `Connection` API。
+`sqllite` 是一个用于学习数据库内核的 C++20 SQLite clone。当前阶段支持 `CREATE TABLE`、`CREATE UNIQUE INDEX`、`INSERT`、`SELECT`（含 `WHERE` 多条件、`AND`、`LIKE`、`ORDER BY`、`LIMIT`/`OFFSET`）、`UPDATE`、`DELETE`（均含单条件 `WHERE`）、`BEGIN`/`COMMIT`/`ROLLBACK` 事务、基于 B+Tree 的唯一索引查找、单文件持久化、`INT`/`TEXT`/`DATE` 数据类型、并发写入保护（进程内 `std::mutex` + 跨进程 `fcntl` 文件锁），以及面向应用的嵌入式 `Connection` API。
 
 ## 构建
 
@@ -19,10 +19,12 @@ ctest --test-dir build
 示例：
 
 ```sql
-CREATE TABLE users (id INT, name TEXT);
-INSERT INTO users VALUES (1, 'alice');
+CREATE TABLE users (id INT, name TEXT, created_at DATE);
+INSERT INTO users VALUES (1, 'alice', '2026-05-01');
+INSERT INTO users VALUES (2, 'bob', '2026-05-02');
 UPDATE users SET name = 'alice_updated' WHERE id = 1;
-SELECT * FROM users;
+SELECT * FROM users ORDER BY created_at DESC LIMIT 10;
+SELECT * FROM users WHERE name LIKE 'a%';
 .tables
 .exit
 ```

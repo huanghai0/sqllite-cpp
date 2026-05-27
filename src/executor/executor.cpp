@@ -3,6 +3,7 @@
 
 #include "sqllite/date.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string_view>
 #include <type_traits>
@@ -332,6 +333,42 @@ QueryResult Executor::executeSelect(const SelectStatement& statement)
     selectedRows = std::move(filteredRows);
     SQLLITE_LOG_DEBUG("full table scan with {} AND conditions: {} rows matched",
       statement.whereConditions.size(), selectedRows.size());
+  }
+
+  // ORDER BY: sort in memory.
+  if (!statement.orderByColumn.empty()) {
+    const auto columnIndex = findColumnIndex(table.value(), statement.orderByColumn);
+    if (!columnIndex.isOk()) {
+      return fail(columnIndex.error());
+    }
+
+    const auto colIndex = columnIndex.value();
+    const bool ascending = statement.orderByDirection == SortOrder::Ascending;
+
+    std::ranges::sort(selectedRows, [colIndex, ascending](const Row& a, const Row& b) {
+      const int cmp = compareValues(a.values[colIndex], b.values[colIndex]);
+      return ascending ? (cmp < 0) : (cmp > 0);
+    });
+
+    SQLLITE_LOG_DEBUG("sorted by {} column ({}): {} rows",
+      statement.orderByColumn, ascending ? "ASC" : "DESC", selectedRows.size());
+  }
+
+  // Apply OFFSET and LIMIT.
+  const std::size_t offset = statement.offset.value_or(0);
+  if (offset >= selectedRows.size()) {
+    selectedRows.clear();
+  } else {
+    std::vector<Row> pagedRows;
+    std::size_t start = offset;
+    std::size_t end = selectedRows.size();
+    if (statement.limit.has_value()) {
+      end = std::min(end, start + statement.limit.value());
+    }
+    pagedRows.insert(pagedRows.end(),
+      std::make_move_iterator(selectedRows.begin() + static_cast<std::ptrdiff_t>(start)),
+      std::make_move_iterator(selectedRows.begin() + static_cast<std::ptrdiff_t>(end)));
+    selectedRows = std::move(pagedRows);
   }
 
   QueryResult result;

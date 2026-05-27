@@ -40,9 +40,18 @@ struct WhereCondition {
   Value value;
 };
 
+enum class SortOrder {
+  Ascending,
+  Descending
+};
+
 struct SelectStatement {
   std::string tableName;
   std::vector<WhereCondition> whereConditions;
+  std::string orderByColumn;
+  SortOrder orderByDirection { SortOrder::Ascending };
+  std::optional<std::size_t> limit;
+  std::optional<std::size_t> offset;
 };
 
 struct DeleteStatement {

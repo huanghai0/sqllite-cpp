@@ -230,6 +230,17 @@ public:
     return Result<std::string>::success(std::move(text));
   }
 
+  [[nodiscard]] Result<std::string> consumeNumber(std::string_view message)
+  {
+    if (peek() == nullptr || peek()->type != TokenType::Number) {
+      return Result<std::string>::failure(std::string(message));
+    }
+
+    auto text = peek()->text;
+    ++offset_;
+    return Result<std::string>::success(std::move(text));
+  }
+
   [[nodiscard]] Result<Value> consumeLiteral()
   {
     if (peek() == nullptr) {
@@ -461,7 +472,83 @@ private:
     }
   }
 
-  return Result<Statement>::success(SelectStatement { tableName.value(), std::move(whereConditions) });
+  // ORDER BY column [ASC|DESC]
+  std::string orderByColumn;
+  SortOrder orderByDirection = SortOrder::Ascending;
+  if (cursor.matchKeyword("ORDER")) {
+    if (!cursor.matchKeyword("BY")) {
+      return Result<Statement>::failure("expected BY after ORDER");
+    }
+
+    auto columnName = cursor.consumeIdentifier("expected column name after ORDER BY");
+    if (!columnName.isOk()) {
+      return Result<Statement>::failure(columnName.error());
+    }
+    orderByColumn = std::move(columnName.value());
+
+    if (cursor.matchKeyword("DESC")) {
+      orderByDirection = SortOrder::Descending;
+    } else {
+      [[maybe_unused]] const auto _asc = cursor.matchKeyword("ASC");
+    }
+  }
+
+  // LIMIT n
+  std::optional<std::size_t> limit;
+  if (cursor.matchKeyword("LIMIT")) {
+    auto numberText = cursor.consumeNumber("expected number after LIMIT");
+    if (!numberText.isOk()) {
+      return Result<Statement>::failure(numberText.error());
+    }
+
+    const auto& text = numberText.value();
+    if (text.empty() || text[0] == '-') {
+      return Result<Statement>::failure("LIMIT must be a non-negative integer");
+    }
+
+    std::size_t value = 0;
+    const auto* begin = text.data();
+    const auto* end = text.data() + text.size();
+    const auto result = std::from_chars(begin, end, value);
+    if (result.ec != std::errc{} || result.ptr != end) {
+      return Result<Statement>::failure("invalid LIMIT value");
+    }
+
+    limit = value;
+  }
+
+  // OFFSET n
+  std::optional<std::size_t> offset;
+  if (cursor.matchKeyword("OFFSET")) {
+    auto numberText = cursor.consumeNumber("expected number after OFFSET");
+    if (!numberText.isOk()) {
+      return Result<Statement>::failure(numberText.error());
+    }
+
+    const auto& text = numberText.value();
+    if (text.empty() || text[0] == '-') {
+      return Result<Statement>::failure("OFFSET must be a non-negative integer");
+    }
+
+    std::size_t value = 0;
+    const auto* begin = text.data();
+    const auto* end = text.data() + text.size();
+    const auto result = std::from_chars(begin, end, value);
+    if (result.ec != std::errc{} || result.ptr != end) {
+      return Result<Statement>::failure("invalid OFFSET value");
+    }
+
+    offset = value;
+  }
+
+  return Result<Statement>::success(SelectStatement {
+    tableName.value(),
+    std::move(whereConditions),
+    std::move(orderByColumn),
+    orderByDirection,
+    limit,
+    offset
+  });
 }
 
 [[nodiscard]] Result<Statement> parseDelete(TokenCursor& cursor)

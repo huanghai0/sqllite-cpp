@@ -96,7 +96,7 @@ Current format is a human-readable text file (`docs/file-format.md`): header `SQ
 
 ### SQL subset
 
-Supported: `CREATE TABLE`, `CREATE UNIQUE INDEX`, `INSERT INTO ... VALUES`, `SELECT * FROM ... [WHERE col op value]`, `UPDATE ... SET col = value [, ...] [WHERE col op value]`, `DELETE FROM ... [WHERE col op value]`, `BEGIN`, `COMMIT`, and `ROLLBACK`. WHERE supports single conditions only (`=`, `!=`, `<`, `<=`, `>`, `>=`). Not yet supported: `AND`/`OR`, projections, expressions (including `UPDATE count = count - 1`), non-unique indexes, multi-column indexes, and `DROP INDEX`. See `docs/sql-subset.md` for details.
+Supported: `CREATE TABLE`, `CREATE UNIQUE INDEX`, `INSERT INTO ... VALUES`, `SELECT * FROM ... [WHERE col op value] [AND ...] [ORDER BY col [ASC|DESC]] [LIMIT n] [OFFSET n]`, `UPDATE ... SET col = value [, ...] [WHERE col op value]`, `DELETE FROM ... [WHERE col op value]`, `BEGIN`, `COMMIT`, and `ROLLBACK`. WHERE supports single conditions or AND-combined conditions (`=`, `!=`, `<`, `<=`, `>`, `>=`, `LIKE` with `%` wildcard). SELECT supports in-memory sorting and pagination. Not yet supported: `OR`, projections, expressions (including `UPDATE count = count - 1`), non-unique indexes, multi-column indexes, and `DROP INDEX`. See `docs/sql-subset.md` for details.
 
 ## Testing
 
