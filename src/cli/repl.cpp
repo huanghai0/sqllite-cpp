@@ -7,22 +7,6 @@
 namespace sqllite {
 namespace {
 
-[[nodiscard]] std::string_view getStatementType(const Statement& statement)
-{
-  return std::visit([](const auto& typedStatement) -> std::string_view {
-    using T = std::decay_t<decltype(typedStatement)>;
-    if constexpr (std::is_same_v<T, CreateTableStatement>) return "CreateTable";
-    if constexpr (std::is_same_v<T, CreateIndexStatement>) return "CreateIndex";
-    if constexpr (std::is_same_v<T, InsertStatement>) return "Insert";
-    if constexpr (std::is_same_v<T, SelectStatement>) return "Select";
-    if constexpr (std::is_same_v<T, DeleteStatement>) return "Delete";
-    if constexpr (std::is_same_v<T, BeginTransactionStatement>) return "BeginTransaction";
-    if constexpr (std::is_same_v<T, CommitStatement>) return "Commit";
-    if constexpr (std::is_same_v<T, RollbackStatement>) return "Rollback";
-    return "Unknown";
-  }, statement);
-}
-
 [[nodiscard]] std::string trim(std::string text)
 {
   const auto isNotSpace = [](unsigned char ch) {
@@ -41,11 +25,10 @@ namespace {
 
 } // namespace
 
-Repl::Repl(Database& database, std::istream& input, std::ostream& output)
-  : database_(database)
-  , input_(input)
-  , output_(output)
-  , executor_(database)
+Repl::Repl(Connection& connection, std::istream& input, std::ostream& output)
+  : connection_(connection),
+    input_(input),
+    output_(output)
 {
 }
 
@@ -83,15 +66,7 @@ int Repl::run()
     }
 
     SQLLITE_LOG_DEBUG("received SQL: {}", line);
-    auto statement = parser_.parseStatement(line);
-    if (!statement.isOk()) {
-      output_ << "error: " << statement.error() << '\n';
-      SQLLITE_LOG_DEBUG("parse error: {}", statement.error());
-      continue;
-    }
-
-    SQLLITE_LOG_DEBUG("statement type: {}", getStatementType(statement.value()));
-    printExecutionResult(executor_.execute(statement.value()));
+    printQueryResult(connection_.execute(line));
   }
 }
 
@@ -122,19 +97,19 @@ Repl::MetaCommandResult Repl::handleMetaCommand(const std::string& line)
   }
 
   if (line == ".tables") {
-    for (const auto& tableName : database_.tableNames()) {
+    for (const auto& tableName : connection_.database().tableNames()) {
       output_ << tableName << '\n';
     }
     return MetaCommandResult::Continue;
   }
 
   if (line == ".indexes") {
-    auto indexes = database_.indexManager().indexNames();
+    auto indexes = connection_.database().indexManager().indexNames();
     if (indexes.empty()) {
       output_ << "no indexes\n";
     } else {
       for (const auto& name : indexes) {
-        auto def = database_.indexManager().getDefinition(name);
+        auto def = connection_.database().indexManager().getDefinition(name);
         if (def) {
           output_ << name << " ON " << def->tableName << "(" << def->columnName << ")\n";
         }
@@ -146,7 +121,7 @@ Repl::MetaCommandResult Repl::handleMetaCommand(const std::string& line)
   return MetaCommandResult::Unrecognized;
 }
 
-void Repl::printExecutionResult(const ExecutionResult& result)
+void Repl::printQueryResult(const QueryResult& result)
 {
   if (!result.success) {
     output_ << "error: " << result.message << '\n';

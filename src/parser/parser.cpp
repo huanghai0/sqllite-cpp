@@ -230,6 +230,17 @@ public:
     return Result<std::string>::success(std::move(text));
   }
 
+  [[nodiscard]] Result<std::string> consumeNumber(std::string_view message)
+  {
+    if (peek() == nullptr || peek()->type != TokenType::Number) {
+      return Result<std::string>::failure(std::string(message));
+    }
+
+    auto text = peek()->text;
+    ++offset_;
+    return Result<std::string>::success(std::move(text));
+  }
+
   [[nodiscard]] Result<Value> consumeLiteral()
   {
     if (peek() == nullptr) {
@@ -399,6 +410,36 @@ private:
   return Result<Statement>::success(InsertStatement { tableName.value(), std::move(row) });
 }
 
+[[nodiscard]] Result<WhereCondition> parseWhereCondition(TokenCursor& cursor)
+{
+  auto columnName = cursor.consumeIdentifier("expected WHERE column name");
+  if (!columnName.isOk()) {
+    return Result<WhereCondition>::failure(columnName.error());
+  }
+
+  ComparisonOperator op;
+  if (cursor.matchKeyword("LIKE")) {
+    op = ComparisonOperator::Like;
+  } else {
+    auto opResult = cursor.consumeComparisonOperator();
+    if (!opResult.isOk()) {
+      return Result<WhereCondition>::failure(opResult.error());
+    }
+    op = opResult.value();
+  }
+
+  auto value = cursor.consumeLiteral();
+  if (!value.isOk()) {
+    return Result<WhereCondition>::failure(value.error());
+  }
+
+  return Result<WhereCondition>::success(WhereCondition {
+    columnName.value(),
+    op,
+    std::move(value.value())
+  });
+}
+
 [[nodiscard]] Result<Statement> parseSelect(TokenCursor& cursor)
 {
   if (!cursor.match(TokenType::Star)) {
@@ -414,31 +455,100 @@ private:
     return Result<Statement>::failure(tableName.error());
   }
 
-  SelectStatement statement { tableName.value(), std::nullopt };
+  std::vector<WhereCondition> whereConditions;
   if (cursor.matchKeyword("WHERE")) {
-    auto columnName = cursor.consumeIdentifier("expected WHERE column name");
+    auto cond = parseWhereCondition(cursor);
+    if (!cond.isOk()) {
+      return Result<Statement>::failure(cond.error());
+    }
+    whereConditions.push_back(std::move(cond.value()));
+
+    while (cursor.matchKeyword("AND")) {
+      auto nextCond = parseWhereCondition(cursor);
+      if (!nextCond.isOk()) {
+        return Result<Statement>::failure(nextCond.error());
+      }
+      whereConditions.push_back(std::move(nextCond.value()));
+    }
+  }
+
+  // ORDER BY column [ASC|DESC]
+  std::string orderByColumn;
+  SortOrder orderByDirection = SortOrder::Ascending;
+  if (cursor.matchKeyword("ORDER")) {
+    if (!cursor.matchKeyword("BY")) {
+      return Result<Statement>::failure("expected BY after ORDER");
+    }
+
+    auto columnName = cursor.consumeIdentifier("expected column name after ORDER BY");
     if (!columnName.isOk()) {
       return Result<Statement>::failure(columnName.error());
     }
+    orderByColumn = std::move(columnName.value());
 
-    auto op = cursor.consumeComparisonOperator();
-    if (!op.isOk()) {
-      return Result<Statement>::failure(op.error());
+    if (cursor.matchKeyword("DESC")) {
+      orderByDirection = SortOrder::Descending;
+    } else {
+      [[maybe_unused]] const auto _asc = cursor.matchKeyword("ASC");
     }
-
-    auto value = cursor.consumeLiteral();
-    if (!value.isOk()) {
-      return Result<Statement>::failure(value.error());
-    }
-
-    statement.where = WhereCondition {
-      columnName.value(),
-      op.value(),
-      std::move(value.value())
-    };
   }
 
-  return Result<Statement>::success(std::move(statement));
+  // LIMIT n
+  std::optional<std::size_t> limit;
+  if (cursor.matchKeyword("LIMIT")) {
+    auto numberText = cursor.consumeNumber("expected number after LIMIT");
+    if (!numberText.isOk()) {
+      return Result<Statement>::failure(numberText.error());
+    }
+
+    const auto& text = numberText.value();
+    if (text.empty() || text[0] == '-') {
+      return Result<Statement>::failure("LIMIT must be a non-negative integer");
+    }
+
+    std::size_t value = 0;
+    const auto* begin = text.data();
+    const auto* end = text.data() + text.size();
+    const auto result = std::from_chars(begin, end, value);
+    if (result.ec != std::errc{} || result.ptr != end) {
+      return Result<Statement>::failure("invalid LIMIT value");
+    }
+
+    limit = value;
+  }
+
+  // OFFSET n
+  std::optional<std::size_t> offset;
+  if (cursor.matchKeyword("OFFSET")) {
+    auto numberText = cursor.consumeNumber("expected number after OFFSET");
+    if (!numberText.isOk()) {
+      return Result<Statement>::failure(numberText.error());
+    }
+
+    const auto& text = numberText.value();
+    if (text.empty() || text[0] == '-') {
+      return Result<Statement>::failure("OFFSET must be a non-negative integer");
+    }
+
+    std::size_t value = 0;
+    const auto* begin = text.data();
+    const auto* end = text.data() + text.size();
+    const auto result = std::from_chars(begin, end, value);
+    if (result.ec != std::errc{} || result.ptr != end) {
+      return Result<Statement>::failure("invalid OFFSET value");
+    }
+
+    offset = value;
+  }
+
+  return Result<Statement>::success(SelectStatement {
+    tableName.value(),
+    std::move(whereConditions),
+    std::move(orderByColumn),
+    orderByDirection,
+    limit,
+    offset
+  });
 }
 
 [[nodiscard]] Result<Statement> parseDelete(TokenCursor& cursor)
@@ -452,31 +562,24 @@ private:
     return Result<Statement>::failure(tableName.error());
   }
 
-  DeleteStatement statement { tableName.value(), std::nullopt };
+  std::vector<WhereCondition> whereConditions;
   if (cursor.matchKeyword("WHERE")) {
-    auto columnName = cursor.consumeIdentifier("expected WHERE column name");
-    if (!columnName.isOk()) {
-      return Result<Statement>::failure(columnName.error());
+    auto cond = parseWhereCondition(cursor);
+    if (!cond.isOk()) {
+      return Result<Statement>::failure(cond.error());
     }
+    whereConditions.push_back(std::move(cond.value()));
 
-    auto op = cursor.consumeComparisonOperator();
-    if (!op.isOk()) {
-      return Result<Statement>::failure(op.error());
+    while (cursor.matchKeyword("AND")) {
+      auto nextCond = parseWhereCondition(cursor);
+      if (!nextCond.isOk()) {
+        return Result<Statement>::failure(nextCond.error());
+      }
+      whereConditions.push_back(std::move(nextCond.value()));
     }
-
-    auto value = cursor.consumeLiteral();
-    if (!value.isOk()) {
-      return Result<Statement>::failure(value.error());
-    }
-
-    statement.where = WhereCondition {
-      columnName.value(),
-      op.value(),
-      std::move(value.value())
-    };
   }
 
-  return Result<Statement>::success(std::move(statement));
+  return Result<Statement>::success(DeleteStatement { tableName.value(), std::move(whereConditions) });
 }
 
 [[nodiscard]] Result<Statement> parseUpdate(TokenCursor& cursor)
@@ -514,34 +617,27 @@ private:
     break;
   }
 
-  std::optional<WhereCondition> where;
+  std::vector<WhereCondition> whereConditions;
   if (cursor.matchKeyword("WHERE")) {
-    auto columnName = cursor.consumeIdentifier("expected WHERE column name");
-    if (!columnName.isOk()) {
-      return Result<Statement>::failure(columnName.error());
+    auto cond = parseWhereCondition(cursor);
+    if (!cond.isOk()) {
+      return Result<Statement>::failure(cond.error());
     }
+    whereConditions.push_back(std::move(cond.value()));
 
-    auto op = cursor.consumeComparisonOperator();
-    if (!op.isOk()) {
-      return Result<Statement>::failure(op.error());
+    while (cursor.matchKeyword("AND")) {
+      auto nextCond = parseWhereCondition(cursor);
+      if (!nextCond.isOk()) {
+        return Result<Statement>::failure(nextCond.error());
+      }
+      whereConditions.push_back(std::move(nextCond.value()));
     }
-
-    auto value = cursor.consumeLiteral();
-    if (!value.isOk()) {
-      return Result<Statement>::failure(value.error());
-    }
-
-    where = WhereCondition {
-      columnName.value(),
-      op.value(),
-      std::move(value.value())
-    };
   }
 
   return Result<Statement>::success(UpdateStatement {
     tableName.value(),
     std::move(assignments),
-    std::move(where)
+    std::move(whereConditions)
   });
 }
 

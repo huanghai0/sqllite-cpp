@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-`sqllite` is a C++20 SQLite clone for learning database internals. Current scope is CLI MVP: CREATE TABLE, CREATE UNIQUE INDEX, INSERT, SELECT, UPDATE, DELETE with single-condition WHERE, BEGIN/COMMIT/ROLLBACK transactions, single-file persistence, B+Tree-backed unique index lookups, and concurrency protection.
+`sqllite` is a C++20 SQLite clone for learning database internals. Current scope is CLI MVP: CREATE TABLE, CREATE UNIQUE INDEX, INSERT, SELECT, UPDATE, DELETE with single-condition WHERE, BEGIN/COMMIT/ROLLBACK transactions, single-file persistence, B+Tree-backed unique index lookups, concurrency protection, and an embedded `Connection` API for application-level SQL execution.
 
 ## Commands
 
@@ -30,17 +30,20 @@ The codebase follows a classic database pipeline: **Parser -> Executor -> Storag
 ```
 app/sqllite_cli.cpp
   └─ Repl (src/cli/repl.cpp)
-       ├─ Parser (src/parser/parser.cpp)         → Statement
-       ├─ Executor (src/executor/executor.cpp)   → ExecutionResult
-       └─ Database (src/storage/database.cpp)
-            ├─ Catalog (src/catalog/catalog.cpp)       → table metadata
-            ├─ rows_                                   → map<table, map<RowId, Row>>
-            ├─ TransactionState                         → BEGIN snapshot / ROLLBACK restore
-            ├─ writeMutex_ / fileLock_                  → thread + process concurrency
-            ├─ save()/load()                            → text file persistence
-            └─ IndexManager (src/index.cpp)
-                 └─ BPlusTree (src/btree.cpp)           → unique index storage
+       └─ Connection (src/connection.cpp)
+            ├─ Parser (src/parser/parser.cpp)         → Statement
+            ├─ Executor (src/executor/executor.cpp)   → QueryResult
+            └─ Database (src/storage/database.cpp)
+                 ├─ Catalog (src/catalog/catalog.cpp)       → table metadata
+                 ├─ rows_                                   → map<table, map<RowId, Row>>
+                 ├─ TransactionState                         → BEGIN snapshot / ROLLBACK restore
+                 ├─ writeMutex_ / fileLock_                  → thread + process concurrency
+                 ├─ save()/load()                            → text file persistence
+                 └─ IndexManager (src/index.cpp)
+                      └─ BPlusTree (src/btree.cpp)           → unique index storage
 ```
+
+The REPL delegates all SQL execution to `Connection`, which internally owns `Parser`, `Executor`, and `Database`. Meta-commands (`.tables`, `.indexes`) bypass the parser and access `Connection::database()` directly.
 
 ### Key types
 
@@ -49,6 +52,8 @@ app/sqllite_cli.cpp
 - `Value` (`include/sqllite/types.hpp`): variant of `int64_t`, `string`, `DateValue`
 - `RowId` (`include/sqllite/types.hpp`): `uint64_t`, auto-assigned on insert, used for row lookup
 - `Result<T>` / `Status` (`include/sqllite/result.hpp`): error handling pattern — `Result<T>` wraps success/failure, `Status` for void returns
+- `QueryResult` (`include/sqllite/executor.hpp`): result of SQL execution with `success`, `message`, `columns`, `rows`, `affected_rows`. Alias `ExecutionResult` retained for backward compatibility.
+- `Connection` (`include/sqllite/connection.hpp`): public entry point — `Connection::open(path)` factory, `execute(sql)` method, `database()` accessor for meta-operations. Uses `unique_ptr<Database>` internally to avoid dangling references on move.
 - `Catalog` (`include/sqllite/catalog.hpp`): in-memory table definitions
 - `Database` (`include/sqllite/database.hpp`): orchestrates catalog + row storage (`map<string, map<RowId, Row>>`) + index management, transactions, and file load/save
 - `TransactionState` (`include/sqllite/database.hpp`): in-memory snapshot of rows, next row IDs, catalog, and indexes used to roll back active transactions
@@ -91,11 +96,13 @@ Current format is a human-readable text file (`docs/file-format.md`): header `SQ
 
 ### SQL subset
 
-Supported: `CREATE TABLE`, `CREATE UNIQUE INDEX`, `INSERT INTO ... VALUES`, `SELECT * FROM ... [WHERE col op value]`, `UPDATE ... SET col = value [, ...] [WHERE col op value]`, `DELETE FROM ... [WHERE col op value]`, `BEGIN`, `COMMIT`, and `ROLLBACK`. WHERE supports single conditions only (`=`, `!=`, `<`, `<=`, `>`, `>=`). Not yet supported: `AND`/`OR`, projections, expressions (including `UPDATE count = count - 1`), non-unique indexes, multi-column indexes, and `DROP INDEX`. See `docs/sql-subset.md` for details.
+Supported: `CREATE TABLE`, `CREATE UNIQUE INDEX`, `INSERT INTO ... VALUES`, `SELECT * FROM ... [WHERE col op value] [AND ...] [ORDER BY col [ASC|DESC]] [LIMIT n] [OFFSET n]`, `UPDATE ... SET col = value [, ...] [WHERE col op value]`, `DELETE FROM ... [WHERE col op value]`, `BEGIN`, `COMMIT`, and `ROLLBACK`. WHERE supports single conditions or AND-combined conditions (`=`, `!=`, `<`, `<=`, `>`, `>=`, `LIKE` with `%` wildcard). SELECT supports in-memory sorting and pagination. Not yet supported: `OR`, projections, expressions (including `UPDATE count = count - 1`), non-unique indexes, multi-column indexes, and `DROP INDEX`. See `docs/sql-subset.md` for details.
 
 ## Testing
 
 Tests are in `tests/` with a custom harness (no external framework). `test_main.cpp` dispatches to per-file test functions. New test files must be added to both `CMakeLists.txt` and `test_main.cpp`.
+
+Test files: `btree_tests.cpp`, `connection_tests.cpp`, `concurrency_tests.cpp`, `date_tests.cpp`, `executor_tests.cpp`, `index_tests.cpp`, `parser_tests.cpp`, `storage_tests.cpp`.
 
 To run a single test file, rebuild only the test binary and run it directly:
 
@@ -108,10 +115,10 @@ cmake --build build --target sqllite_tests
 
 | Path | Purpose |
 |---|---|
-| `include/sqllite/` | Public headers (types, parser, executor, catalog, database, repl, result, btree, index, logger) |
+| `include/sqllite/` | Public headers (types, parser, executor, catalog, database, repl, result, btree, index, logger, connection) |
 | `src/` | Implementation files organized by module (parser, executor, catalog, storage, cli, btree, index) |
 | `app/` | CLI entry point |
-| `tests/` | Unit tests (parser, executor, storage, date, btree, index) |
+| `tests/` | Unit tests (parser, executor, storage, date, btree, index, connection, concurrency) |
 | `docs/` | File format, SQL subset, and productionization design documentation |
 | `cmake/` | Build configuration |
 | `.vscode/` | VSCode debug configurations (launch.json, tasks.json) |

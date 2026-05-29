@@ -3,21 +3,24 @@
 
 #include "sqllite/date.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace sqllite {
 namespace {
 
-[[nodiscard]] ExecutionResult ok(std::string message)
+[[nodiscard]] QueryResult ok(std::string message)
 {
-  return ExecutionResult { true, std::move(message), {}, {} };
+  return QueryResult { true, std::move(message), {}, {}, 0 };
 }
 
-[[nodiscard]] ExecutionResult fail(std::string message)
+[[nodiscard]] QueryResult fail(std::string message)
 {
-  return ExecutionResult { false, std::move(message), {}, {} };
+  return QueryResult { false, std::move(message), {}, {}, 0 };
 }
 
 [[nodiscard]] Result<std::size_t> findColumnIndex(const TableDefinition& table, const std::string& columnName)
@@ -40,6 +43,7 @@ namespace {
   case ComparisonOperator::LessEqual: return "<=";
   case ComparisonOperator::Greater: return ">";
   case ComparisonOperator::GreaterEqual: return ">=";
+  case ComparisonOperator::Like: return "LIKE";
   }
   return "?";
 }
@@ -93,9 +97,85 @@ namespace {
     return comparison > 0;
   case ComparisonOperator::GreaterEqual:
     return comparison >= 0;
+  case ComparisonOperator::Like:
+    // LIKE is handled separately via matchesLikePattern.
+    return false;
   }
 
   return false;
+}
+
+// Matches a SQL LIKE pattern with % wildcard support.
+// Handles multiple % wildcards by treating them as ordered subsequence segments.
+[[nodiscard]] bool matchesLikePattern(const std::string& text, const std::string& pattern)
+{
+  // Split pattern by % into segments, tracking leading/trailing wildcards.
+  std::vector<std::string_view> segments;
+  bool startsWithWildcard = false;
+  bool endsWithWildcard = false;
+  bool hasWildcard = false;
+
+  std::size_t segStart = 0;
+  for (std::size_t i = 0; i < pattern.size(); ++i) {
+    if (pattern[i] == '%') {
+      hasWildcard = true;
+      if (i == segStart) {
+        if (segments.empty()) {
+          startsWithWildcard = true;
+        }
+      } else {
+        segments.push_back(std::string_view(pattern.data() + segStart, i - segStart));
+      }
+      segStart = i + 1;
+    }
+  }
+
+  // Handle the trailing segment after the last %.
+  if (segStart < pattern.size()) {
+    segments.push_back(std::string_view(pattern.data() + segStart, pattern.size() - segStart));
+  } else if (hasWildcard && pattern.size() > 0 && pattern.back() == '%') {
+    endsWithWildcard = true;
+  }
+
+  if (!hasWildcard) {
+    return text == pattern;
+  }
+
+  if (segments.empty()) {
+    // Pattern is all %: matches everything.
+    return true;
+  }
+
+  std::size_t pos = 0;
+
+  // First segment: must match at start if pattern doesn't start with %.
+  if (!startsWithWildcard) {
+    if (text.size() < segments[0].size() ||
+        text.compare(0, segments[0].size(), segments[0]) != 0) {
+      return false;
+    }
+    pos = segments[0].size();
+  }
+
+  // Middle segments: must appear in order after current position.
+  for (std::size_t segIndex = startsWithWildcard ? 0 : 1; segIndex < segments.size(); ++segIndex) {
+    const auto found = text.find(segments[segIndex], pos);
+    if (found == std::string::npos) {
+      return false;
+    }
+    pos = found + segments[segIndex].size();
+  }
+
+  // Last segment: must match at end if pattern doesn't end with %.
+  if (!endsWithWildcard) {
+    const auto& last = segments.back();
+    if (text.size() < last.size() ||
+        text.compare(text.size() - last.size(), last.size(), last) != 0) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 } // namespace
@@ -105,7 +185,7 @@ Executor::Executor(Database& database)
 {
 }
 
-ExecutionResult Executor::execute(const Statement& statement)
+QueryResult Executor::execute(const Statement& statement)
 {
   return std::visit(
     [this](const auto& typedStatement) {
@@ -134,7 +214,7 @@ ExecutionResult Executor::execute(const Statement& statement)
     statement);
 }
 
-ExecutionResult Executor::executeCreateTable(const CreateTableStatement& statement)
+QueryResult Executor::executeCreateTable(const CreateTableStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing CreateTable: table={}", statement.table.name);
   auto table = statement.table;
@@ -148,7 +228,7 @@ ExecutionResult Executor::executeCreateTable(const CreateTableStatement& stateme
   return ok("table created");
 }
 
-ExecutionResult Executor::executeCreateIndex(const CreateIndexStatement& statement)
+QueryResult Executor::executeCreateIndex(const CreateIndexStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing CreateIndex: index={} table={} column={}",
     statement.indexName, statement.tableName, statement.columnName);
@@ -172,7 +252,7 @@ ExecutionResult Executor::executeCreateIndex(const CreateIndexStatement& stateme
   return ok("index created");
 }
 
-ExecutionResult Executor::executeInsert(const InsertStatement& statement)
+QueryResult Executor::executeInsert(const InsertStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing Insert: table={}", statement.tableName);
   auto row = statement.row;
@@ -182,10 +262,12 @@ ExecutionResult Executor::executeInsert(const InsertStatement& statement)
     return fail(status.message());
   }
 
-  return ok("1 row inserted");
+  QueryResult qr = ok("1 row inserted");
+  qr.affected_rows = 1;
+  return qr;
 }
 
-ExecutionResult Executor::executeSelect(const SelectStatement& statement)
+QueryResult Executor::executeSelect(const SelectStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing Select: table={}", statement.tableName);
   auto table = database_.tableDefinition(statement.tableName);
@@ -199,72 +281,100 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
   }
 
   auto selectedRows = std::move(rows.value());
-  if (statement.where.has_value()) {
-    const auto& where = statement.where.value();
-    SQLLITE_LOG_DEBUG("Select with WHERE: {} {} value", where.columnName, comparisonOpToString(where.op));
-
-    const auto columnIndex = findColumnIndex(table.value(), where.columnName);
-    if (!columnIndex.isOk()) {
-      return fail(columnIndex.error());
-    }
-
-    const auto columnType = table.value().schema.columns[columnIndex.value()].type;
-    auto conditionValue = normalizeConditionValue(columnType, where.value);
-    if (!conditionValue.isOk()) {
-      return fail(conditionValue.error());
-    }
-
-    auto indexDef = database_.findIndexOnColumn(table.value().name, where.columnName);
-    if (indexDef.has_value() && where.op == ComparisonOperator::Equal) {
-      SQLLITE_LOG_DEBUG("using index lookup: index={}", indexDef->name);
-      auto lookupResult = database_.indexManager().lookup(indexDef->name, conditionValue.value());
-      if (!lookupResult.isOk()) {
-        ExecutionResult result;
-        result.success = true;
-        result.message = "0 row(s)";
-        result.columns.reserve(table.value().schema.columns.size());
-        for (const auto& column : table.value().schema.columns) {
-          result.columns.push_back(column.name);
-        }
-        return result;
+  if (!statement.whereConditions.empty()) {
+    // Validate all WHERE columns exist before scanning.
+    for (const auto& cond : statement.whereConditions) {
+      const auto columnIndex = findColumnIndex(table.value(), cond.columnName);
+      if (!columnIndex.isOk()) {
+        return fail(columnIndex.error());
       }
-
-      auto rowResult = database_.selectByRowId(table.value().name, lookupResult.value());
-      if (!rowResult.isOk()) {
-        return fail(rowResult.error());
-      }
-
-      SQLLITE_LOG_DEBUG("index lookup returned 1 row");
-      ExecutionResult result;
-      result.success = true;
-      result.rows.push_back(std::move(rowResult.value()));
-      result.message = "1 row(s)";
-      result.columns.reserve(table.value().schema.columns.size());
-      for (const auto& column : table.value().schema.columns) {
-        result.columns.push_back(column.name);
-      }
-      return result;
-    }
-
-    if (!indexDef.has_value()) {
-      SQLLITE_LOG_DEBUG("no index available, falling back to full table scan");
     }
 
     std::vector<Row> filteredRows;
     for (const auto& row : selectedRows) {
-      const auto comparison = compareValues(row.values[columnIndex.value()], conditionValue.value());
-      if (matchesComparison(comparison, where.op)) {
+      bool allMatch = true;
+      for (const auto& cond : statement.whereConditions) {
+        const auto columnIndex = findColumnIndex(table.value(), cond.columnName);
+        if (!columnIndex.isOk()) {
+          return fail(columnIndex.error());
+        }
+
+        const auto columnType = table.value().schema.columns[columnIndex.value()].type;
+        auto conditionValue = normalizeConditionValue(columnType, cond.value);
+        if (!conditionValue.isOk()) {
+          return fail(conditionValue.error());
+        }
+
+        bool matches = false;
+        if (cond.op == ComparisonOperator::Like) {
+          // LIKE only works on text columns.
+          if (!std::holds_alternative<std::string>(row.values[columnIndex.value()]) ||
+              !std::holds_alternative<std::string>(conditionValue.value())) {
+            return fail("LIKE operator requires text column and text pattern");
+          }
+          matches = matchesLikePattern(
+            std::get<std::string>(row.values[columnIndex.value()]),
+            std::get<std::string>(conditionValue.value())
+          );
+        } else {
+          const auto comparison = compareValues(row.values[columnIndex.value()], conditionValue.value());
+          matches = matchesComparison(comparison, cond.op);
+        }
+        if (!matches) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) {
         filteredRows.push_back(row);
       }
     }
 
     selectedRows = std::move(filteredRows);
-    SQLLITE_LOG_DEBUG("full table scan: {} rows matched", selectedRows.size());
+    SQLLITE_LOG_DEBUG("full table scan with {} AND conditions: {} rows matched",
+      statement.whereConditions.size(), selectedRows.size());
   }
 
-  ExecutionResult result;
+  // ORDER BY: sort in memory.
+  if (!statement.orderByColumn.empty()) {
+    const auto columnIndex = findColumnIndex(table.value(), statement.orderByColumn);
+    if (!columnIndex.isOk()) {
+      return fail(columnIndex.error());
+    }
+
+    const auto colIndex = columnIndex.value();
+    const bool ascending = statement.orderByDirection == SortOrder::Ascending;
+
+    std::ranges::sort(selectedRows, [colIndex, ascending](const Row& a, const Row& b) {
+      const int cmp = compareValues(a.values[colIndex], b.values[colIndex]);
+      return ascending ? (cmp < 0) : (cmp > 0);
+    });
+
+    SQLLITE_LOG_DEBUG("sorted by {} column ({}): {} rows",
+      statement.orderByColumn, ascending ? "ASC" : "DESC", selectedRows.size());
+  }
+
+  // Apply OFFSET and LIMIT.
+  const std::size_t offset = statement.offset.value_or(0);
+  if (offset >= selectedRows.size()) {
+    selectedRows.clear();
+  } else {
+    std::vector<Row> pagedRows;
+    std::size_t start = offset;
+    std::size_t end = selectedRows.size();
+    if (statement.limit.has_value()) {
+      end = std::min(end, start + statement.limit.value());
+    }
+    pagedRows.insert(pagedRows.end(),
+      std::make_move_iterator(selectedRows.begin() + static_cast<std::ptrdiff_t>(start)),
+      std::make_move_iterator(selectedRows.begin() + static_cast<std::ptrdiff_t>(end)));
+    selectedRows = std::move(pagedRows);
+  }
+
+  QueryResult result;
   result.success = true;
   result.message = std::to_string(selectedRows.size()) + " row(s)";
+  result.affected_rows = selectedRows.size();
   result.rows = std::move(selectedRows);
   result.columns.reserve(table.value().schema.columns.size());
 
@@ -275,7 +385,7 @@ ExecutionResult Executor::executeSelect(const SelectStatement& statement)
   return result;
 }
 
-ExecutionResult Executor::executeDelete(const DeleteStatement& statement)
+QueryResult Executor::executeDelete(const DeleteStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing Delete: table={}", statement.tableName);
   auto tableResult = database_.tableDefinition(statement.tableName);
@@ -283,17 +393,19 @@ ExecutionResult Executor::executeDelete(const DeleteStatement& statement)
     return fail(tableResult.error());
   }
 
-  auto result = database_.deleteRows(statement.tableName, statement.where);
+  auto result = database_.deleteRows(statement.tableName, statement.whereConditions);
   if (!result.isOk()) {
     SQLLITE_LOG_WARN("Delete failed: {}", result.error());
     return fail(result.error());
   }
 
   SQLLITE_LOG_INFO("deleted {} row(s) from {}", result.value(), statement.tableName);
-  return ok(std::to_string(result.value()) + " row(s) deleted");
+  QueryResult qr = ok(std::to_string(result.value()) + " row(s) deleted");
+  qr.affected_rows = result.value();
+  return qr;
 }
 
-ExecutionResult Executor::executeUpdate(const UpdateStatement& statement)
+QueryResult Executor::executeUpdate(const UpdateStatement& statement)
 {
   SQLLITE_LOG_DEBUG("executing Update: table={}", statement.tableName);
   auto tableResult = database_.tableDefinition(statement.tableName);
@@ -301,17 +413,19 @@ ExecutionResult Executor::executeUpdate(const UpdateStatement& statement)
     return fail(tableResult.error());
   }
 
-  auto result = database_.updateRows(statement.tableName, statement.assignments, statement.where);
+  auto result = database_.updateRows(statement.tableName, statement.assignments, statement.whereConditions);
   if (!result.isOk()) {
     SQLLITE_LOG_WARN("Update failed: {}", result.error());
     return fail(result.error());
   }
 
   SQLLITE_LOG_INFO("updated {} row(s) in {}", result.value(), statement.tableName);
-  return ok(std::to_string(result.value()) + " row(s) updated");
+  QueryResult qr = ok(std::to_string(result.value()) + " row(s) updated");
+  qr.affected_rows = result.value();
+  return qr;
 }
 
-ExecutionResult Executor::executeBeginTransaction(const BeginTransactionStatement&)
+QueryResult Executor::executeBeginTransaction(const BeginTransactionStatement&)
 {
   SQLLITE_LOG_DEBUG("executing BeginTransaction");
   const auto status = database_.beginTransaction();
@@ -322,7 +436,7 @@ ExecutionResult Executor::executeBeginTransaction(const BeginTransactionStatemen
   return ok("transaction started");
 }
 
-ExecutionResult Executor::executeCommit(const CommitStatement&)
+QueryResult Executor::executeCommit(const CommitStatement&)
 {
   SQLLITE_LOG_DEBUG("executing Commit");
   const auto status = database_.commitTransaction();
@@ -333,7 +447,7 @@ ExecutionResult Executor::executeCommit(const CommitStatement&)
   return ok("transaction committed");
 }
 
-ExecutionResult Executor::executeRollback(const RollbackStatement&)
+QueryResult Executor::executeRollback(const RollbackStatement&)
 {
   SQLLITE_LOG_DEBUG("executing Rollback");
   const auto status = database_.rollbackTransaction();

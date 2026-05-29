@@ -61,10 +61,10 @@ void parsesSelectWhere()
 
   const auto& statement = std::get<sqllite::SelectStatement>(result.value());
   assert(statement.tableName == "users");
-  assert(statement.where.has_value());
-  assert(statement.where->columnName == "id");
-  assert(statement.where->op == sqllite::ComparisonOperator::GreaterEqual);
-  assert(std::get<std::int64_t>(statement.where->value) == 10);
+  assert(statement.whereConditions.size() == 1);
+  assert(statement.whereConditions[0].columnName == "id");
+  assert(statement.whereConditions[0].op == sqllite::ComparisonOperator::GreaterEqual);
+  assert(std::get<std::int64_t>(statement.whereConditions[0].value) == 10);
 }
 
 void parsesCreateIndex()
@@ -91,7 +91,7 @@ void parsesDelete()
 
   const auto& statement = std::get<sqllite::DeleteStatement>(result.value());
   assert(statement.tableName == "users");
-  assert(!statement.where.has_value());
+  assert(statement.whereConditions.empty());
 }
 
 void parsesDeleteWhere()
@@ -104,10 +104,10 @@ void parsesDeleteWhere()
 
   const auto& statement = std::get<sqllite::DeleteStatement>(result.value());
   assert(statement.tableName == "users");
-  assert(statement.where.has_value());
-  assert(statement.where->columnName == "id");
-  assert(statement.where->op == sqllite::ComparisonOperator::Greater);
-  assert(std::get<std::int64_t>(statement.where->value) == 10);
+  assert(statement.whereConditions.size() == 1);
+  assert(statement.whereConditions[0].columnName == "id");
+  assert(statement.whereConditions[0].op == sqllite::ComparisonOperator::Greater);
+  assert(std::get<std::int64_t>(statement.whereConditions[0].value) == 10);
 }
 
 void parsesDeleteWhereEqual()
@@ -120,10 +120,10 @@ void parsesDeleteWhereEqual()
 
   const auto& statement = std::get<sqllite::DeleteStatement>(result.value());
   assert(statement.tableName == "events");
-  assert(statement.where.has_value());
-  assert(statement.where->columnName == "name");
-  assert(statement.where->op == sqllite::ComparisonOperator::Equal);
-  assert(std::get<std::string>(statement.where->value) == "test");
+  assert(statement.whereConditions.size() == 1);
+  assert(statement.whereConditions[0].columnName == "name");
+  assert(statement.whereConditions[0].op == sqllite::ComparisonOperator::Equal);
+  assert(std::get<std::string>(statement.whereConditions[0].value) == "test");
 }
 
 void parsesUpdateWithWhere()
@@ -139,10 +139,10 @@ void parsesUpdateWithWhere()
   assert(statement.assignments.size() == 1);
   assert(statement.assignments[0].columnName == "available_count");
   assert(std::get<std::int64_t>(statement.assignments[0].value) == 5);
-  assert(statement.where.has_value());
-  assert(statement.where->columnName == "isbn");
-  assert(statement.where->op == sqllite::ComparisonOperator::Equal);
-  assert(std::get<std::string>(statement.where->value) == "9780000000001");
+  assert(statement.whereConditions.size() == 1);
+  assert(statement.whereConditions[0].columnName == "isbn");
+  assert(statement.whereConditions[0].op == sqllite::ComparisonOperator::Equal);
+  assert(std::get<std::string>(statement.whereConditions[0].value) == "9780000000001");
 }
 
 void parsesUpdateMultipleAssignments()
@@ -160,10 +160,10 @@ void parsesUpdateMultipleAssignments()
   assert(std::get<std::string>(statement.assignments[0].value) == "bob");
   assert(statement.assignments[1].columnName == "status");
   assert(std::get<std::string>(statement.assignments[1].value) == "active");
-  assert(statement.where.has_value());
-  assert(statement.where->columnName == "id");
-  assert(statement.where->op == sqllite::ComparisonOperator::Equal);
-  assert(std::get<std::int64_t>(statement.where->value) == 1);
+  assert(statement.whereConditions.size() == 1);
+  assert(statement.whereConditions[0].columnName == "id");
+  assert(statement.whereConditions[0].op == sqllite::ComparisonOperator::Equal);
+  assert(std::get<std::int64_t>(statement.whereConditions[0].value) == 1);
 }
 
 void parsesUpdateWithoutWhere()
@@ -177,7 +177,42 @@ void parsesUpdateWithoutWhere()
   const auto& statement = std::get<sqllite::UpdateStatement>(result.value());
   assert(statement.tableName == "users");
   assert(statement.assignments.size() == 1);
-  assert(!statement.where.has_value());
+  assert(statement.whereConditions.empty());
+}
+
+void parsesSelectWithAndConditions()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM users WHERE name = 'alice' AND status = 'active';");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.tableName == "users");
+  assert(statement.whereConditions.size() == 2);
+  assert(statement.whereConditions[0].columnName == "name");
+  assert(statement.whereConditions[0].op == sqllite::ComparisonOperator::Equal);
+  assert(std::get<std::string>(statement.whereConditions[0].value) == "alice");
+  assert(statement.whereConditions[1].columnName == "status");
+  assert(statement.whereConditions[1].op == sqllite::ComparisonOperator::Equal);
+  assert(std::get<std::string>(statement.whereConditions[1].value) == "active");
+}
+
+void parsesSelectWithLike()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books WHERE title LIKE 'Database%';");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.tableName == "books");
+  assert(statement.whereConditions.size() == 1);
+  assert(statement.whereConditions[0].columnName == "title");
+  assert(statement.whereConditions[0].op == sqllite::ComparisonOperator::Like);
+  assert(std::get<std::string>(statement.whereConditions[0].value) == "Database%");
 }
 
 void parsesBeginTransaction()
@@ -204,6 +239,111 @@ void parsesRollback()
   assert(std::holds_alternative<sqllite::RollbackStatement>(result.value()));
 }
 
+void parsesSelectOrderByAsc()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books ORDER BY title ASC;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.tableName == "books");
+  assert(statement.orderByColumn == "title");
+  assert(statement.orderByDirection == sqllite::SortOrder::Ascending);
+}
+
+void parsesSelectOrderByDesc()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books ORDER BY created_at DESC;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.tableName == "books");
+  assert(statement.orderByColumn == "created_at");
+  assert(statement.orderByDirection == sqllite::SortOrder::Descending);
+}
+
+void parsesSelectOrderByDefaultAsc()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books ORDER BY title;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.orderByColumn == "title");
+  assert(statement.orderByDirection == sqllite::SortOrder::Ascending);
+}
+
+void parsesSelectLimit()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books LIMIT 10;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.limit.has_value());
+  assert(statement.limit.value() == 10);
+  assert(!statement.offset.has_value());
+}
+
+void parsesSelectLimitOffset()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books LIMIT 20 OFFSET 40;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.limit.has_value());
+  assert(statement.limit.value() == 20);
+  assert(statement.offset.has_value());
+  assert(statement.offset.value() == 40);
+}
+
+void parsesSelectOrderByLimitOffset()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books WHERE category = 'db' ORDER BY title DESC LIMIT 20 OFFSET 0;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(statement.tableName == "books");
+  assert(statement.whereConditions.size() == 1);
+  assert(statement.whereConditions[0].columnName == "category");
+  assert(statement.orderByColumn == "title");
+  assert(statement.orderByDirection == sqllite::SortOrder::Descending);
+  assert(statement.limit.has_value());
+  assert(statement.limit.value() == 20);
+  assert(statement.offset.has_value());
+  assert(statement.offset.value() == 0);
+}
+
+void parsesSelectOffsetOnly()
+{
+  const sqllite::Parser parser;
+  auto result = parser.parseStatement("SELECT * FROM books OFFSET 10;");
+
+  assert(result.isOk());
+  assert(std::holds_alternative<sqllite::SelectStatement>(result.value()));
+
+  const auto& statement = std::get<sqllite::SelectStatement>(result.value());
+  assert(!statement.limit.has_value());
+  assert(statement.offset.has_value());
+  assert(statement.offset.value() == 10);
+}
+
+
 } // namespace
 
 void runParserTests()
@@ -219,7 +359,16 @@ void runParserTests()
   parsesUpdateWithWhere();
   parsesUpdateMultipleAssignments();
   parsesUpdateWithoutWhere();
+  parsesSelectWithAndConditions();
+  parsesSelectWithLike();
   parsesBeginTransaction();
   parsesCommit();
   parsesRollback();
+  parsesSelectOrderByAsc();
+  parsesSelectOrderByDesc();
+  parsesSelectOrderByDefaultAsc();
+  parsesSelectLimit();
+  parsesSelectLimitOffset();
+  parsesSelectOrderByLimitOffset();
+  parsesSelectOffsetOnly();
 }

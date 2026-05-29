@@ -1,6 +1,6 @@
 # sqllite
 
-`sqllite` 是一个用于学习数据库内核的 C++20 SQLite clone。当前阶段支持 `CREATE TABLE`、`CREATE UNIQUE INDEX`、`INSERT`、`SELECT`、`UPDATE`、`DELETE`（均含单条件 `WHERE`）、`BEGIN`/`COMMIT`/`ROLLBACK` 事务、基于 B+Tree 的唯一索引查找、单文件持久化、`INT`/`TEXT`/`DATE` 数据类型，以及并发写入保护（进程内 `std::mutex` + 跨进程 `fcntl` 文件锁）。
+`sqllite` 是一个用于学习数据库内核的 C++20 SQLite clone。当前阶段支持 `CREATE TABLE`、`CREATE UNIQUE INDEX`、`INSERT`、`SELECT`（含 `WHERE` 多条件、`AND`、`LIKE`、`ORDER BY`、`LIMIT`/`OFFSET`）、`UPDATE`、`DELETE`（均含单条件 `WHERE`）、`BEGIN`/`COMMIT`/`ROLLBACK` 事务、基于 B+Tree 的唯一索引查找、单文件持久化、`INT`/`TEXT`/`DATE` 数据类型、并发写入保护（进程内 `std::mutex` + 跨进程 `fcntl` 文件锁），以及面向应用的嵌入式 `Connection` API。
 
 ## 构建
 
@@ -19,12 +19,26 @@ ctest --test-dir build
 示例：
 
 ```sql
-CREATE TABLE users (id INT, name TEXT);
-INSERT INTO users VALUES (1, 'alice');
+CREATE TABLE users (id INT, name TEXT, created_at DATE);
+INSERT INTO users VALUES (1, 'alice', '2026-05-01');
+INSERT INTO users VALUES (2, 'bob', '2026-05-02');
 UPDATE users SET name = 'alice_updated' WHERE id = 1;
-SELECT * FROM users;
+SELECT * FROM users ORDER BY created_at DESC LIMIT 10;
+SELECT * FROM users WHERE name LIKE 'a%';
 .tables
 .exit
+```
+
+## 嵌入式 API
+
+应用可以通过 `Connection` 类直接嵌入调用：
+
+```cpp
+#include "sqllite/connection.hpp"
+
+auto conn = sqllite::Connection::open("library.db");
+auto result = conn.value().execute("SELECT * FROM books WHERE isbn = '9780000000001'");
+// result.success, result.columns, result.rows, result.affected_rows
 ```
 
 ## 模块
@@ -36,3 +50,4 @@ SELECT * FROM users;
 - `src/storage/`：简化行存储和数据库文件读写。
 - `src/btree/`：B+Tree 数据结构（插入、查找、序列化/反序列化）。
 - `src/index/`：唯一索引管理，维护列级 B+Tree 索引。
+- `src/connection.cpp`：`Connection` 入口类，封装 Parser + Executor 供外部调用。
