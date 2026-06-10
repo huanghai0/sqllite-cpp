@@ -1,0 +1,23 @@
+{
+    "configurations": [
+        {
+            "name": "Liunx", // 或 Win32, Mac
+            "includePath": [
+                "${workspaceFolder}/**"
+            ],
+            // 核心配置在这里
+            "browse": {
+                "path": [
+                    "${workspaceFolder}",
+                    "!${workspaceFolder}/.claude/worktrees/**" // 使用 ! 号排除
+                ],
+                "limitSymbolsToIncludedHeaders": true
+            },
+            "compilerPath": "/usr/sbin/clang", // 根据你的实际编译器路径调整
+            "cStandard": "c17",
+            "cppStandard": "c++20",
+            "intelliSenseMode": "linux-clang-x64"
+        }
+    ],
+    "version": 4
+}
