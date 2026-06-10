@@ -3,54 +3,29 @@
     "configurations": [
         {
             "name": "Debug sqllite",
-            "type": "cppdbg",
+            "type": "lldb",
             "request": "launch",
             "program": "${workspaceFolder}/build/sqllite",
             "args": ["demo.db"],
             "cwd": "${workspaceFolder}",
-            "preLaunchTask": "build",
-            "MIMode": "gdb",
-            "setupCommands": [
-                {
-                    "description": "Enable pretty-printing for gdb",
-                    "text": "-enable-pretty-printing",
-                    "ignoreFailures": true
-                }
-            ]
+            "preLaunchTask": "build"
         },
         {
             "name": "Debug tests",
-            "type": "cppdbg",
+            "type": "lldb",
             "request": "launch",
             "program": "${workspaceFolder}/build/sqllite_tests",
             "cwd": "${workspaceFolder}",
-            "preLaunchTask": "build",
-            "MIMode": "gdb",
-            "setupCommands": [
-                {
-                    "description": "Enable pretty-printing for gdb",
-                    "text": "-enable-pretty-printing",
-                    "ignoreFailures": true
-                }
-            ]
+            "preLaunchTask": "build"
         },
         {
             "name": "Debug sqllite (interactive)",
-            "type": "cppdbg",
+            "type": "lldb",
             "request": "launch",
             "program": "${workspaceFolder}/build/sqllite",
             "args": ["demo.db"],
             "cwd": "${workspaceFolder}",
-            "preLaunchTask": "build",
-            "MIMode": "gdb",
-            "externalConsole": false,
-            "setupCommands": [
-                {
-                    "description": "Enable pretty-printing for gdb",
-                    "text": "-enable-pretty-printing",
-                    "ignoreFailures": true
-                }
-            ]
+            "preLaunchTask": "build"
         }
     ]
 }
