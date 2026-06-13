@@ -1,5 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 
+# Default to clang/clang++ if no compiler is explicitly set
+if(NOT CMAKE_C_COMPILER)
+  set(CMAKE_C_COMPILER clang)
+endif()
+if(NOT CMAKE_CXX_COMPILER)
+  set(CMAKE_CXX_COMPILER clang++)
+endif()
+
 project(
   sqllite
   VERSION 0.1.0

@@ -1,9 +1,21 @@
 CompileFlags:
+  CompilationDatabase: build
   Add:
     - -Wno-unknown-warning-option
   Remove:
     - -W*
-
 Diagnostics:
   UnusedIncludes: Strict
   MissingIncludes: Strict
+  ClangTidy:
+    Add: ["performance-*", "bugprone-*"]
+    Remove: ["clang-analyzer-*"]
+
+Index:
+  Background: Build
+  Threads: 4
+# 排除特定路径
+If:
+  PathMatch: [.claude/worktrees/**, build/**, node_modules/**, logs/**]
+  Index:
+    Ignore: true
