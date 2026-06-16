@@ -7,45 +7,22 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <fstream>
+#include <iterator>
 #include <memory>
-#include <sstream>
 #include <utility>
+#include <vector>
 
 namespace sqllite {
 namespace {
 
-constexpr auto kHeader = "SQLLITE_DB_V1";
-constexpr auto kTablePrefix = "TABLE ";
-constexpr auto kColumnPrefix = "COLUMN ";
-constexpr auto kDataMarker = "DATA";
-constexpr auto kRowPrefix = "ROW ";
-constexpr auto kEndTableMarker = "END_TABLE";
-constexpr auto kIndexPrefix = "INDEX ";
-constexpr auto kIndexDataMarker = "INDEX_DATA ";
-constexpr auto kEndIndexMarker = "END_INDEX";
-
-[[nodiscard]] bool startsWith(const std::string& text, const std::string& prefix)
-{
-  return text.rfind(prefix, 0) == 0;
-}
-
-[[nodiscard]] Result<DataType> parseDataType(const std::string& text)
-{
-  if (text == "INTEGER") {
-    return Result<DataType>::success(DataType::Integer);
-  }
-
-  if (text == "TEXT") {
-    return Result<DataType>::success(DataType::Text);
-  }
-
-  if (text == "DATE") {
-    return Result<DataType>::success(DataType::Date);
-  }
-
-  return Result<DataType>::failure("unknown stored column type");
-}
+// Binary file format: a fixed magic followed by a 1-byte version, then a
+// sequence of table segments. The on-disk layout is documented in
+// docs/file-format.md. Writes are still full-file (atomic temp + rename).
+const std::string kMagic = "SQLLITE_DB_BIN1";
+constexpr std::uint8_t kFormatVersion = 1;
 
 } // namespace
 
@@ -748,152 +725,147 @@ Status Database::load()
     return Status::ok();
   }
 
-  std::ifstream input(path_);
+  std::ifstream input(path_, std::ios::binary);
   if (!input.is_open()) {
     SQLLITE_LOG_WARN("load: failed to open database file");
     return Status::error("failed to open database file");
   }
 
-  std::string line;
-  if (!std::getline(input, line)) {
+  const std::string content((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+  if (content.empty()) {
     return Status::ok();
   }
 
-  if (line != kHeader) {
+  storage::ByteReader reader(content.data(), content.size());
+
+  auto magic = reader.readBytes(kMagic.size());
+  if (!magic.isOk() || magic.value() != kMagic) {
     return Status::error("unsupported database file format");
   }
 
-  while (std::getline(input, line)) {
-    if (line.empty()) {
-      continue;
-    }
+  auto version = reader.readU8();
+  if (!version.isOk() || version.value() != kFormatVersion) {
+    return Status::error("unsupported database file version");
+  }
 
-    if (!startsWith(line, kTablePrefix)) {
-      return Status::error("expected table block");
-    }
+  auto tableCount = reader.readVarint();
+  if (!tableCount.isOk()) {
+    return Status::error(tableCount.error());
+  }
 
+  for (std::uint64_t t = 0; t < tableCount.value(); ++t) {
     TableDefinition table;
-    table.name = line.substr(std::string(kTablePrefix).size());
-    std::map<RowId, Row> tableRows;
-    std::vector<IndexDefinition> tableIndexes;
-    bool sawEndTable = false;
-    RowId maxRowId = 0;
 
-    while (std::getline(input, line)) {
-      if (startsWith(line, kColumnPrefix)) {
-        const auto payload = line.substr(std::string(kColumnPrefix).size());
-        const auto separator = payload.find(' ');
-        if (separator == std::string::npos) {
-          return Status::error("invalid column definition");
-        }
+    auto tableName = reader.readString();
+    if (!tableName.isOk()) {
+      return Status::error(tableName.error());
+    }
+    table.name = tableName.value();
 
-        auto type = parseDataType(payload.substr(separator + 1));
-        if (!type.isOk()) {
-          return Status::error(type.error());
-        }
-
-        table.schema.columns.push_back({ payload.substr(0, separator), type.value() });
-        continue;
-      }
-
-      if (startsWith(line, kIndexPrefix) && !startsWith(line, kIndexDataMarker)) {
-        const auto payload = line.substr(std::string(kIndexPrefix).size());
-        auto spacePos = payload.find(' ');
-        if (spacePos == std::string::npos) {
-          return Status::error("invalid index definition");
-        }
-
-        std::string indexName = payload.substr(0, spacePos);
-        auto rest = payload.substr(spacePos + 1);
-        if (!startsWith(rest, "ON ")) {
-          return Status::error("invalid index definition");
-        }
-
-        auto onRest = rest.substr(3);
-        spacePos = onRest.find(' ');
-        std::string columnName;
-        if (spacePos == std::string::npos) {
-          columnName = onRest;
-        } else {
-          columnName = onRest.substr(0, spacePos);
-        }
-
-        tableIndexes.push_back({ std::move(indexName), table.name, std::move(columnName) });
-        continue;
-      }
-
-      if (line == kDataMarker) {
-        continue;
-      }
-
-      if (startsWith(line, kRowPrefix)) {
-        auto result = storage::deserializeRow(line.substr(std::string(kRowPrefix).size()));
-        if (!result.isOk()) {
-          return Status::error(result.error());
-        }
-
-        auto [rowId, row] = result.value();
-        tableRows[rowId] = std::move(row);
-        if (rowId > maxRowId) {
-          maxRowId = rowId;
-        }
-        continue;
-      }
-
-      if (startsWith(line, kIndexDataMarker)) {
-        auto indexName = line.substr(std::string(kIndexDataMarker).size());
-
-        std::string indexData;
-        while (std::getline(input, line)) {
-          if (line == kEndIndexMarker) {
-            break;
-          }
-          if (!indexData.empty()) {
-            indexData += '\n';
-          }
-          indexData += line;
-        }
-
-        for (const auto& idx : tableIndexes) {
-          if (idx.name == indexName) {
-            auto status = indexManager_.createIndex(IndexDefinition { idx.name, table.name, idx.columnName });
-            if (!status.isOk()) {
-              return status;
-            }
-
-            auto loadStatus = indexManager_.loadIndexData(indexName, indexData);
-            if (!loadStatus.isOk()) {
-              return loadStatus;
-            }
-            break;
-          }
-        }
-
-        continue;
-      }
-
-      if (line == kEndTableMarker) {
-        sawEndTable = true;
-        break;
-      }
-
-      return Status::error("invalid table block");
+    auto columnCount = reader.readVarint();
+    if (!columnCount.isOk()) {
+      return Status::error(columnCount.error());
     }
 
-    if (!sawEndTable) {
-      return Status::error("unterminated table block");
+    for (std::uint64_t c = 0; c < columnCount.value(); ++c) {
+      auto columnName = reader.readString();
+      if (!columnName.isOk()) {
+        return Status::error(columnName.error());
+      }
+
+      auto typeByte = reader.readU8();
+      if (!typeByte.isOk()) {
+        return Status::error(typeByte.error());
+      }
+
+      auto type = storage::columnTypeFromByte(typeByte.value());
+      if (!type.isOk()) {
+        return Status::error(type.error());
+      }
+
+      table.schema.columns.push_back({ std::move(columnName.value()), type.value() });
+    }
+
+    auto indexCount = reader.readVarint();
+    if (!indexCount.isOk()) {
+      return Status::error(indexCount.error());
+    }
+
+    std::vector<IndexDefinition> tableIndexes;
+    for (std::uint64_t idx = 0; idx < indexCount.value(); ++idx) {
+      auto indexName = reader.readString();
+      if (!indexName.isOk()) {
+        return Status::error(indexName.error());
+      }
+
+      auto columnName = reader.readString();
+      if (!columnName.isOk()) {
+        return Status::error(columnName.error());
+      }
+
+      tableIndexes.push_back({ std::move(indexName.value()), table.name, std::move(columnName.value()) });
+    }
+
+    auto rowCount = reader.readVarint();
+    if (!rowCount.isOk()) {
+      return Status::error(rowCount.error());
+    }
+
+    std::map<RowId, Row> tableRows;
+    RowId maxRowId = 0;
+    for (std::uint64_t r = 0; r < rowCount.value(); ++r) {
+      auto result = storage::deserializeRow(reader);
+      if (!result.isOk()) {
+        return Status::error(result.error());
+      }
+
+      auto [rowId, row] = std::move(result.value());
+      if (rowId > maxRowId) {
+        maxRowId = rowId;
+      }
+      tableRows[rowId] = std::move(row);
+    }
+
+    for (const auto& idx : tableIndexes) {
+      auto status = indexManager_.createIndex(IndexDefinition { idx.name, idx.tableName, idx.columnName });
+      if (!status.isOk()) {
+        return status;
+      }
+    }
+
+    auto indexDataCount = reader.readVarint();
+    if (!indexDataCount.isOk()) {
+      return Status::error(indexDataCount.error());
+    }
+
+    for (std::uint64_t d = 0; d < indexDataCount.value(); ++d) {
+      auto indexName = reader.readString();
+      if (!indexName.isOk()) {
+        return Status::error(indexName.error());
+      }
+
+      auto blob = reader.readString();
+      if (!blob.isOk()) {
+        return Status::error(blob.error());
+      }
+
+      auto loadStatus = indexManager_.loadIndexData(indexName.value(), blob.value());
+      if (!loadStatus.isOk()) {
+        return loadStatus;
+      }
     }
 
     nextRowId_[table.name] = maxRowId + 1;
 
-    const auto tableName = table.name;
+    const auto tableName2 = table.name;
+    const auto rowsLoaded = tableRows.size();
     const auto status = catalog_.createTable(std::move(table));
     if (!status.isOk()) {
       return status;
     }
 
-    rows_[tableName] = std::move(tableRows);
-    SQLLITE_LOG_DEBUG("loaded table: {} ({} rows)", tableName, tableRows.size());
+    rows_[tableName2] = std::move(tableRows);
+    SQLLITE_LOG_DEBUG("loaded table: {} ({} rows)", tableName2, rowsLoaded);
   }
 
   SQLLITE_LOG_INFO("database loaded from {}", path_.string());
@@ -906,48 +878,58 @@ Status Database::save() const
 
   const auto tmpPath = std::filesystem::path(path_.string() + ".tmp");
 
-  std::ostringstream buffer;
+  std::string content;
+  content.append(kMagic);
+  storage::putU8(content, kFormatVersion);
 
-  buffer << kHeader << '\n';
+  const auto tableNames = catalog_.tableNames();
+  storage::putVarint(content, tableNames.size());
 
-  for (const auto& tableName : catalog_.tableNames()) {
+  for (const auto& tableName : tableNames) {
     auto table = tableDefinition(tableName);
     if (!table.isOk()) {
       return Status::error(table.error());
     }
+    const auto& definition = table.value();
 
-    buffer << kTablePrefix << table.value().name << '\n';
-    for (const auto& column : table.value().schema.columns) {
-      buffer << kColumnPrefix << column.name << ' ' << toString(column.type) << '\n';
+    storage::putString(content, definition.name);
+
+    storage::putVarint(content, definition.schema.columns.size());
+    for (const auto& column : definition.schema.columns) {
+      storage::putString(content, column.name);
+      storage::putU8(content, storage::columnTypeToByte(column.type));
     }
 
     auto indexes = indexManager_.indexesForTable(tableName);
+    storage::putVarint(content, indexes.size());
     for (const auto& index : indexes) {
-      buffer << kIndexPrefix << index.name << " ON " << index.columnName << " UNIQUE" << '\n';
+      storage::putString(content, index.name);
+      storage::putString(content, index.columnName);
     }
-
-    buffer << kDataMarker << '\n';
 
     const auto rowIter = rows_.find(tableName);
+    const std::size_t rowCount = rowIter != rows_.end() ? rowIter->second.size() : 0;
+    storage::putVarint(content, rowCount);
     if (rowIter != rows_.end()) {
       for (const auto& [rowId, row] : rowIter->second) {
-        buffer << kRowPrefix << storage::serializeRow(rowId, row) << '\n';
-      }
-
-      for (const auto& index : indexes) {
-        const auto* tree = indexManager_.getTree(index.name);
-        if (tree != nullptr) {
-          buffer << kIndexDataMarker << index.name << '\n';
-          buffer << tree->serialize() << '\n';
-          buffer << kEndIndexMarker << '\n';
-        }
+        storage::serializeRow(content, rowId, row);
       }
     }
 
-    buffer << kEndTableMarker << '\n';
-  }
+    std::vector<std::pair<std::string, std::string>> indexBlobs;
+    for (const auto& index : indexes) {
+      const auto* tree = indexManager_.getTree(index.name);
+      if (tree != nullptr) {
+        indexBlobs.emplace_back(index.name, tree->serialize());
+      }
+    }
 
-  const std::string content = buffer.str();
+    storage::putVarint(content, indexBlobs.size());
+    for (const auto& [name, blob] : indexBlobs) {
+      storage::putString(content, name);
+      storage::putString(content, blob);
+    }
+  }
 
   const int fd = ::open(tmpPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (fd < 0) {

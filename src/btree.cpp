@@ -4,12 +4,10 @@
 #include "storage/serializer.hpp"
 
 #include <algorithm>
-#include <charconv>
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <optional>
-#include <sstream>
-#include <stdexcept>
 #include <utility>
 
 namespace sqllite {
@@ -127,31 +125,6 @@ void collectLeafEntries(const BTreeNode* node, std::vector<std::pair<Value, RowI
       collectLeafEntries(child.get(), entries);
     }
   }
-}
-
-[[nodiscard]] Value deserializeKey(const std::string& text)
-{
-  auto result = storage::deserializeValue(text);
-  if (!result.isOk()) {
-    throw std::logic_error("failed to deserialize B+Tree key: " + result.error());
-  }
-  return result.value();
-}
-
-[[nodiscard]] RowId parseRowId(const std::string& text)
-{
-  if (text.size() < 2 || text[0] != 'r' || text[1] != ':') {
-    throw std::logic_error("invalid rowId encoding: " + text);
-  }
-
-  uint64_t rowId = 0;
-  const auto* begin = text.data() + 2;
-  const auto* end = text.data() + text.size();
-  auto res = std::from_chars(begin, end, rowId);
-  if (res.ec != std::errc{} || res.ptr != end) {
-    throw std::logic_error("invalid rowId value: " + text);
-  }
-  return rowId;
 }
 
 } // namespace
@@ -284,15 +257,14 @@ std::string BPlusTree::serialize() const
   std::vector<std::pair<Value, RowId>> entries;
   collectLeafEntries(root_.get(), entries);
 
-  std::ostringstream output;
-  for (std::size_t i = 0; i < entries.size(); ++i) {
-    if (i > 0) {
-      output << '\n';
-    }
-    output << storage::serializeValue(entries[i].first) << '\t' << "r:" << entries[i].second;
+  std::string output;
+  storage::putVarint(output, entries.size());
+  for (const auto& [key, rowId] : entries) {
+    storage::serializeValue(output, key);
+    storage::putVarint(output, rowId);
   }
 
-  return output.str();
+  return output;
 }
 
 Status BPlusTree::deserialize(const std::string& text)
@@ -301,21 +273,24 @@ Status BPlusTree::deserialize(const std::string& text)
     return Status::ok();
   }
 
-  std::istringstream stream(text);
-  std::string line;
+  storage::ByteReader reader(text.data(), text.size());
+  auto count = reader.readVarint();
+  if (!count.isOk()) {
+    return Status::error(count.error());
+  }
 
-  while (std::getline(stream, line)) {
-    if (line.empty()) continue;
-
-    auto tabPos = line.find('\t');
-    if (tabPos == std::string::npos) {
-      return Status::error("invalid B+Tree serialized line: " + line);
+  for (std::uint64_t i = 0; i < count.value(); ++i) {
+    auto key = storage::deserializeValue(reader);
+    if (!key.isOk()) {
+      return Status::error(key.error());
     }
 
-    auto key = deserializeKey(line.substr(0, tabPos));
-    auto rowId = parseRowId(line.substr(tabPos + 1));
+    auto rowId = reader.readVarint();
+    if (!rowId.isOk()) {
+      return Status::error(rowId.error());
+    }
 
-    auto status = insert(std::move(key), rowId);
+    auto status = insert(std::move(key.value()), static_cast<RowId>(rowId.value()));
     if (!status.isOk()) {
       return status;
     }
