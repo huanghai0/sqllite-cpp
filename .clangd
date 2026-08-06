@@ -1,6 +1,7 @@
 CompileFlags:
   CompilationDatabase: build
   Add:
+    - "-std=c++20"
     - -Wno-unknown-warning-option
   Remove:
     - -W*

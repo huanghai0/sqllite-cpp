@@ -6,44 +6,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `sqllite` is a C++20 SQLite clone for learning database internals. Current scope is CLI MVP: CREATE TABLE, CREATE UNIQUE INDEX, INSERT, SELECT, UPDATE, DELETE with single-condition WHERE, BEGIN/COMMIT/ROLLBACK transactions, single-file persistence, B+Tree-backed unique index lookups, concurrency protection, and an embedded `Connection` API for application-level SQL execution.
 
-## Commands
-
-```sh
-cmake -DCMAKE_BUILD_TYPE=Debug -S . -B build   # Configure (debug mode)
-cmake --build build                              # Build all targets
-ctest --test-dir build                           # Run all tests
-./build/sqllite demo.db                          # Run the REPL
-```
-
-### Dependencies
+## Dependencies
 
 spdlog is required and installed via the system package manager (e.g. `sudo dnf install spdlog-devel` on Fedora).
 
-### Logging
+## Logging
 
-The project uses spdlog. Call `initLogger()` once at REPL startup. Logs go to both stderr and `logs/sqllite.log` (appended). Use `SQLLITE_LOG_DEBUG(...)` / `SQLLITE_LOG_INFO(...)` / `SQLLITE_LOG_WARN(...)` macros. The `logs/` directory is auto-created and git-ignored.
+Call `initLogger()` once at REPL startup.
 
 ## Architecture
 
 The codebase follows a classic database pipeline: **Parser -> Executor -> Storage**. The Parser turns SQL into a `Statement` variant, the Executor dispatches statements into storage operations, and `Database` owns catalog metadata, row storage, unique index maintenance, transaction state, and file persistence.
 
-```
-app/sqllite_cli.cpp
-  └─ Repl (src/cli/repl.cpp)
-       └─ Connection (src/connection.cpp)
-            ├─ Parser (src/parser/parser.cpp)         → Statement
-            ├─ Executor (src/executor/executor.cpp)   → QueryResult
-            └─ Database (src/storage/database.cpp)
-                 ├─ Catalog (src/catalog/catalog.cpp)       → table metadata
-                 ├─ rows_                                   → map<table, map<RowId, Row>>
-                 ├─ TransactionState                         → BEGIN snapshot / ROLLBACK restore
-                 ├─ writeMutex_ / fileLock_                  → thread + process concurrency
-                 ├─ save()/load()                            → text file persistence
-                 └─ IndexManager (src/index.cpp)
-                      └─ BPlusTree (src/btree.cpp)           → unique index storage
-```
-
-The REPL delegates all SQL execution to `Connection`, which internally owns `Parser`, `Executor`, and `Database`. Meta-commands (`.tables`, `.indexes`) bypass the parser and access `Connection::database()` directly.
+Meta-commands (`.tables`, `.indexes`) bypass the parser and access `Connection::database()` directly.
 
 ### Key types
 
@@ -59,6 +34,7 @@ The REPL delegates all SQL execution to `Connection`, which internally owns `Par
 - `TransactionState` (`include/sqllite/database.hpp`): in-memory snapshot of rows, next row IDs, catalog, and indexes used to roll back active transactions
 - `IndexManager` (`include/sqllite/index.hpp`): manages unique indexes, each backed by a `BPlusTree`
 - `BPlusTree` (`include/sqllite/btree.hpp`): B+Tree data structure (default order=4), supports insert, search, contains, remove, clone, serialize/deserialize
+- `Serializer` (`src/storage/serializer.hpp`): private byte codec for `Value`/`Row` and varint/zigzag encoding, used by `Database::save()/load()`
 
 ### Write and transaction flow
 
@@ -92,7 +68,7 @@ The REPL delegates all SQL execution to `Connection`, which internally owns `Par
 
 ### Storage format
 
-Current format is a human-readable text file (`docs/file-format.md`): header `SQLLITE_DB_V1`, then TABLE/COLUMN/INDEX/DATA/ROW blocks with type-prefixed values (`i:`, `s:`, `d:`, `r:` for rowid). `save()` writes a temporary file, fsyncs it, renames it over the database file, and best-effort fsyncs the parent directory. The text format will be replaced by binary pages when a pager is implemented.
+Current format is a compact binary segment format (`docs/file-format.md`): header magic `SQLLITE_DB_BIN1`, then a series of per-table segments containing schema, index metadata, row data, and B+Tree index dumps. Integers use LEB128 varints (unsigned) and zigzag+varint (signed `INTEGER` values); strings are varint-length-prefixed. Encoding/decoding lives in `src/storage/serializer.{hpp,cpp}` — a private helper, not part of the public `include/sqllite/` API. `save()` writes a temporary file, fsyncs it, renames it over the database file, and best-effort fsyncs the parent directory. The segment format will be replaced by fixed-size binary pages when a pager is implemented.
 
 ### SQL subset
 
@@ -103,22 +79,3 @@ Supported: `CREATE TABLE`, `CREATE UNIQUE INDEX`, `INSERT INTO ... VALUES`, `SEL
 Tests are in `tests/` with a custom harness (no external framework). `test_main.cpp` dispatches to per-file test functions. New test files must be added to both `CMakeLists.txt` and `test_main.cpp`.
 
 Test files: `btree_tests.cpp`, `connection_tests.cpp`, `concurrency_tests.cpp`, `date_tests.cpp`, `executor_tests.cpp`, `index_tests.cpp`, `parser_tests.cpp`, `storage_tests.cpp`.
-
-To run a single test file, rebuild only the test binary and run it directly:
-
-```sh
-cmake --build build --target sqllite_tests
-./build/sqllite_tests  # runs all tests
-```
-
-## Directory structure
-
-| Path | Purpose |
-|---|---|
-| `include/sqllite/` | Public headers (types, parser, executor, catalog, database, repl, result, btree, index, logger, connection) |
-| `src/` | Implementation files organized by module (parser, executor, catalog, storage, cli, btree, index) |
-| `app/` | CLI entry point |
-| `tests/` | Unit tests (parser, executor, storage, date, btree, index, connection, concurrency) |
-| `docs/` | File format, SQL subset, and productionization design documentation |
-| `cmake/` | Build configuration |
-| `.vscode/` | VSCode debug configurations (launch.json, tasks.json) |
