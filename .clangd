@@ -14,9 +14,11 @@ Diagnostics:
 
 Index:
   Background: Build
-  Threads: 4
-# 排除特定路径
+---
+# 排除特定路径：不后台索引、不产生诊断
 If:
-  PathMatch: [.claude/worktrees/**, build/**, node_modules/**, logs/**]
-  Index:
-    Ignore: true
+  PathMatch: [build/.*, logs/.*, node_modules/.*, '\.claude/worktrees/.*']
+Index:
+  Background: Skip
+Diagnostics:
+  Suppress: ["*"]
