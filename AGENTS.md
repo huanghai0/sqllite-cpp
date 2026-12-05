@@ -44,7 +44,7 @@ flowchart LR
 | `src/btree.cpp`, `src/index.cpp` | B+Tree implementation and unique-index manager |
 | `app/` | CLI entry point |
 | `tests/` | Assertion-based tests, one file per subsystem |
-| `docs/` | `sql-subset.md`, authoritative `file-format.md`; `superpowers/` and `library-productionization-design.md` are historical/roadmap, not current status |
+| `docs/` | `sql-subset.md` (SQL reference), authoritative `file-format.md`, `roadmap.md` (remaining work) |
 | `memory/` | Engineering invariants learned from past bugs (map keys, persist after mutation, index rollback) |
 
 ## Development Commands
@@ -137,15 +137,14 @@ These are verified code/doc mismatches or latent bugs. Do not silently "fix" one
 
 | Issue | Reality |
 |---|---|
-| Docs claim index-backed equality SELECT | `Executor::executeSelect` always calls `Database::selectAll`; every SELECT is a full scan. `lookup()` is used only for UPDATE uniqueness checks. |
-| Docs say DELETE/UPDATE support one condition | Both parse multiple `AND` conditions; `docs/sql-subset.md` is correct, the README/CLAUDE overview lines are stale. |
+| Index-backed SELECT is absent | `Executor::executeSelect` always calls `Database::selectAll`; every SELECT is a full scan. `lookup()` is used only for UPDATE uniqueness checks. Do not claim index-backed reads. |
 | `LIKE` on DELETE/UPDATE | Parser accepts it, but `Database::deleteRows`/`updateRows` switch has no `Like` case, so it silently matches zero rows. |
-| COMMIT failure | `commitTransaction` discards the snapshot and unlocks even when `save()` fails; retry/rollback is impossible despite design docs saying otherwise. |
+| COMMIT failure | `commitTransaction` discards the snapshot and unlocks even when `save()` fails, so retry/rollback is impossible. |
 | UPDATE unique collision across rows | Precheck is per-row; two rows converging on one new key can leave the first row applied before the second fails. |
 | Autocommit save failure | In-memory rows/index entries are mutated before `save()`; on failure the caller sees an error but state remains changed until reopen. |
 | `Database::createIndex` | Uses `indexNames().back()` to recover the new definition; with multiple indexes it may backfill the wrong index/column. |
 | TEXT length | Serializer clamps `u16` length at 65535 and silently drops the rest; no validation rejects oversized text. |
 | `BPlusTree::remove` | Rebuilds the tree from all leaf entries (O(n log n)), not a merge/rebalance deletion. |
 | `BPlusTree::deserialize` | Inserts into the existing tree; only safe on a fresh/empty tree. |
-| Stale docs | `btree.hpp` comments say text serialization (it is binary); `docs/superpowers/` and `library-productionization-design.md` describe an older feature set/format. |
+| Stale header comment | `include/sqllite/btree.hpp` still says serialization produces text; the implementation and `docs/file-format.md` are binary. |
 | Dead API | `Database::selectByRowId` and `Database::findIndexOnColumn` have no callers; `ExecutionResult` alias exists for compatibility. |
