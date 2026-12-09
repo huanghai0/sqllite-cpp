@@ -2,9 +2,11 @@
 
 #include "sqllite/types.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace sqllite {
 

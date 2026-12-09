@@ -1,6 +1,9 @@
 #include "sqllite/types.hpp"
+#include "sqllite/date.hpp"
 
 #include <cstdint>
+#include <string>
+#include <variant>
 
 namespace sqllite {
 

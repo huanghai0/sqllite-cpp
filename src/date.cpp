@@ -1,9 +1,13 @@
 #include "sqllite/date.hpp"
+#include "sqllite/result.hpp"
 
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <string_view>
+#include <system_error>
 
 namespace sqllite {
 namespace {

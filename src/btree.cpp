@@ -1,14 +1,20 @@
 #include "sqllite/btree.hpp"
 #include "sqllite/logger.hpp"
 
+#include "sqllite/result.hpp"
+#include "sqllite/types.hpp"
 #include "storage/serializer.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace sqllite {
 namespace {

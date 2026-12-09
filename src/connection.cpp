@@ -1,4 +1,12 @@
 #include "sqllite/connection.hpp"
+#include "sqllite/database.hpp"
+#include "sqllite/executor.hpp"
+#include "sqllite/parser.hpp"
+#include "sqllite/result.hpp"
+#include <filesystem>
+#include <memory>
+#include <string_view>
+#include <utility>
 
 namespace sqllite {
 

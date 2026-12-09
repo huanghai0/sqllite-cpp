@@ -1,9 +1,16 @@
 #include "serializer.hpp"
 
 #include "sqllite/date.hpp"
+#include "sqllite/result.hpp"
+#include "sqllite/types.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <limits>
+#include <string>
+#include <utility>
+#include <variant>
 
 namespace sqllite::storage {
 namespace {

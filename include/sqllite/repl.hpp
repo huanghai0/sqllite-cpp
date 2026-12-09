@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sqllite/connection.hpp"
+#include "sqllite/executor.hpp"
 
 #include <cstddef>
 #include <iosfwd>

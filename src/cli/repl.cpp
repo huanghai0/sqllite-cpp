@@ -1,8 +1,15 @@
+#include "sqllite/connection.hpp"
+#include "sqllite/executor.hpp"
 #include "sqllite/logger.hpp"
+#include "sqllite/types.hpp"
 #include "sqllite/repl.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <cstddef>
 #include <iostream>
+#include <string>
+#include <utility>
 
 namespace sqllite {
 namespace {

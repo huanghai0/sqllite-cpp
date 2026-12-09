@@ -1,7 +1,13 @@
 #include "sqllite/index.hpp"
+#include "sqllite/btree.hpp"
 #include "sqllite/logger.hpp"
+#include "sqllite/result.hpp"
+#include "sqllite/types.hpp"
 
+#include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace sqllite {
 

@@ -1,9 +1,18 @@
 #include "sqllite/parser.hpp"
+#include "sqllite/result.hpp"
+#include "sqllite/statement.hpp"
+#include "sqllite/types.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 namespace sqllite {

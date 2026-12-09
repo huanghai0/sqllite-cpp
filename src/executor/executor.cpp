@@ -1,13 +1,22 @@
 #include "sqllite/executor.hpp"
+#include "sqllite/database.hpp"
+#include "sqllite/index.hpp"
 #include "sqllite/logger.hpp"
 
 #include "sqllite/date.hpp"
+#include "sqllite/result.hpp"
+#include "sqllite/statement.hpp"
+#include "sqllite/types.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace sqllite {

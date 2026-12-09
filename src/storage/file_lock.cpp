@@ -1,10 +1,14 @@
 #include "sqllite/file_lock.hpp"
+#include "sqllite/result.hpp"
 
+#include <cerrno>
 #include <fcntl.h>
+#include <filesystem>
 #include <unistd.h>
 
 #include <cstring>
 #include <string>
+#include <utility>
 
 namespace sqllite {
 

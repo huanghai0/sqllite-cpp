@@ -1,10 +1,23 @@
 #include "sqllite/database.hpp"
+#include "sqllite/file_lock.hpp"
+#include "sqllite/index.hpp"
 #include "sqllite/logger.hpp"
 
 #include "sqllite/date.hpp"
+#include "sqllite/result.hpp"
+#include "sqllite/statement.hpp"
+#include "sqllite/types.hpp"
 #include "storage/serializer.hpp"
 
+#include <cstddef>
 #include <fcntl.h>
+#include <filesystem>
+#include <ios>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <system_error>
 #include <unistd.h>
 
 #include <algorithm>
@@ -13,6 +26,7 @@
 #include <iterator>
 #include <memory>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace sqllite {

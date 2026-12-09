@@ -1,6 +1,10 @@
 #include "sqllite/catalog.hpp"
+#include "sqllite/result.hpp"
+#include "sqllite/types.hpp"
 
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace sqllite {
 

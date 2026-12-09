@@ -1,7 +1,9 @@
 #pragma once
 
+#include "sqllite/result.hpp"
 #include "sqllite/types.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
